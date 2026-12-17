@@ -8,7 +8,7 @@ A self-hosted, local-first server for talking characters. A client connects over
 
 Use it for any app with a talking character: a game NPC, a 3D avatar, a kiosk, a desktop companion or a web page. It runs entirely on your machine.
 
-- **[guide/](guide/README.md):** the user guide, for people who use Parley rather than run it: chatting, characters, scenarios, voices. A small VitePress site; its pages are also readable as they are, from [Your first chat](guide/start.md).
+- **[The user guide](https://xander-rudolph.github.io/Parley/),** for people who use Parley rather than run it: chatting, characters, scenarios, voices. A small VitePress site, in [guide/](guide/README.md); its pages are also readable as they are, from [Your first chat](guide/start.md).
 - **[docs/PROTOCOL.md](docs/PROTOCOL.md):** the WebSocket protocol, for writing a client.
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):** how the brain works, and what's planned.
 

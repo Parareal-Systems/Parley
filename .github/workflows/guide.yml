@@ -1,0 +1,52 @@
+# Builds the user guide (guide/, VitePress) and puts it on GitHub Pages when main changes.
+# A pull request only builds it, which fails on a dead link.
+
+name: Guide
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/guide.yml", "guide/**"]
+  pull_request:
+    paths: [".github/workflows/guide.yml", "guide/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push replaces one that's still going out
+concurrency:
+  group: guide-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run: { working-directory: guide }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: npm, cache-dependency-path: guide/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      # Pages serves it under the repository's name, not at the root of the address
+      - run: npm run build -- --base "/${{ github.event.repository.name }}/"
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with: { path: guide/.vitepress/dist }
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
