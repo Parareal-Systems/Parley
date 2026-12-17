@@ -281,6 +281,7 @@ Fine-tuning XTTS-v2 on a Voice Studio voice's recordings is the job of a project
 - **Another Parley can copy the voices trained here.** Give both the same `PARLEY_VOICE_SHARE_KEY` (long and random), and the second one `PARLEY_VOICE_FOLLOW`, the address of this one's voice service. Every minute the second asks for the voices saved here and copies the new and saved-again ones (about 1.8 GB each), which it then lists as `trained: <name>`. Only the saved model travels: no recordings, no result nobody saved. A voice deleted here stays there.
   - **The second one has to reach this voice service.** On Kubernetes with `PARLEY_LAN=on` it is port 8782 of this machine's network address. With docker compose the voice service listens on 127.0.0.1 only; `PARLEY_VOICE_BIND=0.0.0.0` opens it, and with it the whole speech API, to your network.
   - **Without the key** the routes answer 404, and with a wrong one 403. A redirect is never followed, so the key goes nowhere else.
+  - **On a Mac** the voice service's LaunchDaemon needs that machine's address allowed by macOS's Local Network privacy (docs/MAC.md, Trained voices).
 - **Recordings are kept for `PARLEY_KEEP_HOURS`** (4 by default; Keeping data, above) after the last recording, import or training, never while a job waits or runs. Record and train in one sitting; the trained model and the compiled clip stay.
 
 Its README has the rest: time and disk, training from the command line, its settings.

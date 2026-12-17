@@ -10,6 +10,7 @@ training result in place. It never deletes anything, so a voice deleted at the s
 """
 from __future__ import annotations
 
+import errno
 import hmac
 import json
 import re
@@ -203,7 +204,8 @@ def _why(error):
         return {403: "HTTP 403: the sharing keys differ", 404: "HTTP 404: sharing is off there (no key set)"}.get(
             error.code, f"HTTP {error.code}")
     if isinstance(error, urllib.error.URLError):
-        return f"can't connect ({type(error.reason).__name__})"
+        code = errno.errorcode.get(getattr(error.reason, "errno", None) or 0)    # EHOSTUNREACH tells more than OSError
+        return f"can't connect ({code or type(error.reason).__name__})"
     if isinstance(error, ValueError) and str(error):
         return str(error)
     return type(error).__name__

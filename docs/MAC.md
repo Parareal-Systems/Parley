@@ -327,7 +327,14 @@ Train on a machine with an NVIDIA GPU, and let the Mac copy what you save there 
    export SHARE_KEY='the same key' FOLLOW_URL=http://192.168.1.20:8782
    ```
 
-3. `sudo launchctl kickstart -k system/com.parley.voice`. The log says `Copying trained voices from …`, and then `[follow] copied '<name>'` for each voice saved there (about 1.8 GB each). `curl -s 127.0.0.1:8765/api/info` shows `follow` with the time of the last look and any error.
+3. **Let the voice service reach that machine.** macOS 15's Local Network privacy blocks a LaunchDaemon that runs as a user from addresses on the local network, while the same command works over SSH; the log then says `can't connect (EHOSTUNREACH)`. Allow that one address (macOS 15.5 or newer; `AllowedEthernetLocalNetworkAddresses` if the Mac reaches it by cable, `route -n get <address>` names the interface), then restart the Mac:
+
+   ```sh
+   sudo defaults write com.apple.network.local-network AllowedWiFiLocalNetworkAddresses -array "192.168.1.20/32"
+   sudo shutdown -r now
+   ```
+
+4. After a change to `voice-env.sh` alone, `sudo launchctl kickstart -k system/com.parley.voice`. The log says `Copying trained voices from …`, and then `[follow] copied '<name>'` for each voice saved there (about 1.8 GB each). `curl -s 127.0.0.1:8765/api/info` shows `follow` with the time of the last look and any error.
 
 Voices copied before, by hand or with rsync, are recognised by their files and not fetched again. A voice deleted on the machine that trains stays on the Mac. To copy them once by hand instead, from the machine that trains (only the saved models, no recordings):
 
