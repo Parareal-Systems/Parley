@@ -567,7 +567,8 @@ Measured on an RTX 4070 Ti SUPER, with the 12B model fully on the GPU and XTTS-v
 
 - **`parley-voice` is for NVIDIA cards.** The build without a graphics card has the same tags with `-cpu` at the end (`latest-cpu`, `1.2.3-cpu`, `edge-cpu`).
 - **For x86-64 only,** and for drivers with CUDA 13. `./ParleyServer.sh` builds another version for older drivers.
-- **The scripts don't use them:** `./ParleyServer.sh` and `./ParleyCluster.sh` build their own. To run a published one with `docker compose up -d --no-build`, give it the local name first, for example `docker tag ghcr.io/<owner>/parley-brain:latest parley-brain`.
+- **On Kubernetes,** `./ParleyCluster.sh --published` takes them (`edge`) instead of building; `--published=1.2.3` takes a release. Without the option it builds from this folder again.
+- **`./ParleyServer.sh` builds its own.** To run a published one with `docker compose up -d --no-build`, give it the local name first, for example `docker tag ghcr.io/<owner>/parley-brain:latest parley-brain`.
 - **No model is in them.** Their licenses are under Voice, above.
 
 ## Tests
