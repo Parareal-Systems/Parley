@@ -1,0 +1,36 @@
+# The two builds of each service that can use a graphics card, for docker-compose.yml (its `extends`).
+# PARLEY_DEVICE picks one, in .env, in the shell or with ./ParleyServer.sh --cpu:
+#
+#   gpu   (default) an NVIDIA card, with the NVIDIA Container Toolkit
+#   cpu   no card needed: smaller images, and everything runs on the processor, much slower
+#
+#   PARLEY_DEVICE=cpu docker compose build
+#
+# The images have names of their own, so one machine can keep both. The chart has the same switch
+# (parley.device in charts/parley/templates/_helpers.tpl) and ParleyCluster.sh the same image names.
+x-nvidia: &nvidia
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: all
+          capabilities: [gpu]
+
+services:
+  voice-gpu:
+    image: parley-voice
+    build:
+      args:
+        TORCH_INDEX_URL: ${PARLEY_TORCH_INDEX_URL:-}    # ParleyServer.sh picks cu126 for CUDA 12 drivers
+    deploy: *nvidia
+  voice-cpu:
+    image: parley-voice:cpu
+    build:
+      args:
+        TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
+
+  llm-gpu:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    deploy: *nvidia
+  llm-cpu:
+    image: ghcr.io/ggml-org/llama.cpp:server

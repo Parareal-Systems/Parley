@@ -1,0 +1,23 @@
+/* The studio's colours (services/brain/web/index.html, shared:begin), so the guide looks like the app. */
+:root {
+  --vp-font-family-base: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --vp-font-family-mono: ui-monospace, Menlo, Consolas, monospace;
+  --vp-c-brand-1: #2b59c3;
+  --vp-c-brand-2: #244ca8;
+  --vp-c-brand-3: #2b59c3;
+  --vp-c-brand-soft: rgba(43, 89, 195, .12);
+  --vp-home-hero-name-color: #2b59c3;
+}
+.dark {
+  --vp-c-brand-1: #86a8ff;
+  --vp-c-brand-2: #a3bdff;
+  --vp-c-brand-3: #2b59c3;
+  --vp-c-brand-soft: rgba(134, 168, 255, .16);
+  --vp-home-hero-name-color: #86a8ff;
+}
+
+/* Screenshots. `small` is for popups and phones, which would be blown up at full width. */
+.vp-doc img { border: 1px solid var(--vp-c-divider); border-radius: 10px; }
+.vp-doc img.small { max-width: min(100%, 420px); }
+.vp-doc img.lights { max-width: 240px; }
+.vp-doc img.phone { max-width: min(48%, 260px); display: inline-block; margin-right: 2%; }

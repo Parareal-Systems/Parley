@@ -1,0 +1,73 @@
+{{- /* Who may reach what. Nothing in the cluster reaches these pods except as listed; this machine
+       itself always does (Kubernetes lets a node reach its own pods), which is how the browser gets
+       to nginx, k3s to the registry, and native clients to localPorts. */ -}}
+{{- $rules := dict
+  "brain" (dict "port" 8770 "from" (list "nginx" "voice" "mcp"))
+  "llm" (dict "port" 8771 "from" (list "brain" "nginx"))
+  "voice" (dict "port" 8765 "from" (list "brain" "nginx"))
+  "mcp" (dict "port" 8772 "from" (list "nginx"))
+  "manage" (dict "port" 4466 "from" (list "nginx"))
+-}}
+{{- $lan := include "parley.lan" . | fromJson -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: closed
+  labels:
+    {{- include "parley.labels" (dict "ctx" . "name" "network") | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+{{- range $name, $rule := $rules }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "parley.labels" (dict "ctx" $ "name" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "parley.selector" (dict "ctx" $ "name" $name) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $rule.from }}
+        - podSelector:
+            matchLabels:
+              {{- include "parley.selector" (dict "ctx" $ "name" .) | nindent 14 }}
+        {{- end }}
+      ports:
+        - port: {{ $rule.port }}
+    {{- if and (eq $name "voice") $.Values.voice.phone.enabled }}
+    # The Voice Studio for phones on the network.
+    - ports:
+        - port: 8766
+    {{- end }}
+{{- end }}
+{{- if $lan }}
+---
+# The pages on this machine's network address (PARLEY_LAN).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lan
+  labels:
+    {{- include "parley.labels" (dict "ctx" $ "name" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "parley.selector" (dict "ctx" $ "name" "nginx") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $lan.from }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        {{- range $lan.ports }}
+        - port: {{ . }}
+        {{- end }}
+{{- end }}

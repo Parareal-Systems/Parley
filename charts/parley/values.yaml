@@ -1,0 +1,115 @@
+# Parley on a single-node k3s (README.md, On Kubernetes). ./ParleyCluster.sh builds the images and
+# installs this chart with the four things that differ per machine: env, dataDir, uid/gid and images.
+
+# The text of .env: --set-file env=.env. Every setting in it has a default.
+env: ""
+# The settings changed in the studio that decide how the pods are made: --set-file overrides=data/overrides/setup.env
+overrides: ""
+
+# Folder that holds the folders below, as docker compose uses them: --set dataDir=$PWD
+dataDir: ""
+# Inside dataDir, or somewhere else with a full path. PARLEY_VOICE_DIR in .env replaces "voice" here.
+paths:
+  data: data
+  models: models
+  stt: stt
+  voiceModels: voice/models
+  voices: voice/voices
+  cache: voice/cache
+  certs: voice/certs
+# Owner of the files in them.
+uid: 1000
+gid: 1000
+
+# One address per page, all port 80: open http://<home>/, the studio; its Status page links the rest. They are in the
+# cluster's service network (k3s: 10.43.0.0/16), which this machine reaches and the local network
+# doesn't, so there is nothing to set up on this machine.
+addresses:
+  home: 10.43.0.80        # the studio
+  studio: 10.43.0.81      # the same, for client apps
+  voice: 10.43.0.82
+  llm: 10.43.0.83
+  mcp: 10.43.0.84
+  manage: 10.43.0.85
+# The same pages also answer to <domain>, studio.<domain> and so on, for whoever has a DNS for them.
+domain: parley.internal
+
+# The same pages for the other devices on the network, at http://<this machine>:<port>/, without a login:
+# every device there can read and delete chats and characters and use the GPU. PARLEY_LAN=on in .env
+# turns it on too. Ports, because 80 and 443 may belong to the cluster's own ingress controller.
+lan:
+  enabled: false
+  # This machine's address on that network. Empty: the node's.
+  hostIP: ""
+  # Who may connect. Empty: the /24 network around that address.
+  from: []
+  ports:
+    home: 8780
+    studio: 8781
+    voice: 8782
+    llm: 8783
+    mcp: 8784
+    manage: 8785      # only a note: logs, start and stop stay on this machine
+
+# Parley's own images, in the registry below. The tags are image ids, so a rebuilt image restarts its
+# service.
+images:
+  repository: 127.0.0.1:5077
+  pullPolicy: IfNotPresent
+  brain: ""
+  voice: ""
+  llm: ""
+  mcp: ""
+
+# Also answer on 127.0.0.1:8770 (brain), :8765 (voice), :8771 (llama.cpp) and :8772 (MCP), where native
+# clients on this machine expect them. They take these ports over from docker compose's containers.
+localPorts: true
+
+# Requests only, no limits. Without any, Kubernetes gives a pod the lowest CPU share of all pods and
+# the kernel kills it first when memory runs out.
+resources:
+  llm: { requests: { cpu: "1", memory: 2Gi } }
+  voice: { requests: { cpu: "1", memory: 6Gi } }
+  brain: { requests: { cpu: 500m, memory: 1Gi } }
+  mcp: { requests: { cpu: 50m, memory: 64Mi } }
+
+brain:
+  enabled: true
+  # openai: the llm service below (or llmUrl). fake: canned replies, no model needed.
+  llm: openai
+  # Another OpenAI-compatible endpoint (or PARLEY_LLM_URL). 127.0.0.1 is the pod itself here, not this
+  # machine.
+  llmUrl: ""
+
+llm:
+  enabled: true
+
+# PARLEY_VOICE_SERVICE=off in .env turns it off too.
+voice:
+  enabled: true
+  # voice_server.py flags, e.g. ["--cpu"]
+  args: []
+  # The Voice Studio over https on :8766, for a phone on the network.
+  phone:
+    enabled: true
+    # 127.0.0.1 keeps it to this machine. Empty: PARLEY_VOICE_UI_BIND, or everywhere.
+    hostIP: ""
+    # Names and addresses in its certificate. Empty: PARLEY_VOICE_HOSTS, or this machine's own.
+    hosts: ""
+
+# MCP server, for tools on this machine.
+mcp:
+  enabled: true
+
+nginx:
+  image: nginxinc/nginx-unprivileged:1.31.7-alpine
+
+# Logs, start/stop and restart (Headlamp), limited to this release's namespace.
+manage:
+  image: ghcr.io/headlamp-k8s/headlamp:v0.46.0
+
+# Holds Parley's own images for k3s, on 127.0.0.1 only.
+registry:
+  image: registry:3.1.4
+  port: 5077
+  size: 60Gi

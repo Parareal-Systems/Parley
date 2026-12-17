@@ -1,0 +1,136 @@
+{{- $me := dict "ctx" . "name" "llm" -}}
+{{- $env := include "parley.env" . | fromJson -}}
+{{- $device := include "parley.device" . -}}
+{{- /* llama.cpp in router mode, with the flags docker-compose.yml explains. Keep the two in step. */ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  replicas: {{ ternary 1 0 .Values.llm.enabled }}
+  # Never two at once: the GPU holds one model.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "parley.selector" $me | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "parley.labels" $me | nindent 8 }}
+      annotations:
+        parley/script: {{ .Files.Get "files/llm.sh" | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      {{- if eq $device "gpu" }}
+      # k3s's runtime class for the NVIDIA Container Toolkit: the GPU without a device plugin.
+      runtimeClassName: nvidia
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.uid }}
+        runAsGroup: {{ .Values.gid }}
+      containers:
+        - name: llm
+          image: {{ include "parley.image" $me }}
+          resources: {{- toYaml .Values.resources.llm | nindent 12 }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "parley.appSecurity" . | nindent 12 }}
+          command: ["/bin/bash", "/parley/llm.sh"]      # files/llm.sh: the context and GPU layers for this machine
+          args:
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8771"
+            - --models-dir
+            - /models
+            - --models-max
+            - "1"
+            - -ctk
+            - q8_0
+            - -ctv
+            - q8_0
+            - -fa
+            - "on"
+            - --cache-reuse
+            - "256"
+            - -np
+            - "1"
+            - --jinja
+            - --reasoning         # the budget alone still asks the model to think (docker-compose.yml)
+            - "off"
+            - --reasoning-budget
+            - "0"
+          env:
+            - name: DEVICE
+              value: {{ $device }}
+            {{- if eq $device "gpu" }}
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+            {{- end }}
+            {{- range $name, $key := dict "QUALITY" "PARLEY_QUALITY" "GPU_RESERVE_GB" "PARLEY_GPU_RESERVE_GB"
+              "LLM_CTX" "PARLEY_LLM_CTX" "LLM_GPU_LAYERS" "PARLEY_LLM_GPU_LAYERS" }}
+            {{- with get $env $key }}
+            - name: {{ $name }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8771
+              {{- if .Values.localPorts }}
+              hostPort: 8771
+              hostIP: 127.0.0.1
+              {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: script
+              mountPath: /parley
+              readOnly: true
+            - name: llm-overrides
+              mountPath: /overrides
+              readOnly: true
+      volumes:
+        {{- include "parley.folder" (dict "ctx" . "name" "models") | nindent 8 }}
+        {{- include "parley.overrides" (dict "ctx" . "name" "llm") | nindent 8 }}
+        - name: script
+          configMap:
+            name: llm
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+data:
+  llm.sh: |
+    {{- .Files.Get "files/llm.sh" | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  selector:
+    {{- include "parley.selector" $me | nindent 4 }}
+  ports:
+    - name: http
+      port: 8771
+      targetPort: http

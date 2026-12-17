@@ -1,0 +1,77 @@
+# Reading script for the Voice Studio. One line = one recording.
+# Lines starting with # are ignored. Keep lines short enough to read in about
+# ten seconds: XTTS training skips clips longer than 11.6 seconds.
+#
+# The first dozen lines are enough for a quick clone, about thirty reach the
+# two minutes needed for training, and the full set gives the best result.
+Hi there, this is my voice, and I am recording it so the computer can learn how I sound.
+The quick brown fox jumped over the lazy dog and vanished into the tall grass.
+Could you tell me which way the old bridge is from here?
+She measured the beige curtains twice before deciding they were perfect.
+I think those three brothers thought about nothing but the weather.
+What a wonderful surprise! I had no idea you were coming today.
+A good book and a cup of hot tea should keep me busy until noon.
+The judge enjoyed a large orange juice on the edge of the garden.
+Why would anyone choose to walk home through the pouring rain?
+Loud voices echoed down the empty hallway, then everything went quiet.
+Please leave the yellow envelope on the kitchen table before you go.
+Honestly, I am not sure whether that was a brilliant idea or a terrible one.
+The young boy pointed at the noisy toy and laughed with joy.
+We usually wander around the town square on warm Sunday evenings.
+Is there any chance you could pick up some fresh bread on your way back?
+Thick fog rolled in from the sea and swallowed the fishing village whole.
+Wait a second, did you just say what I think you said?
+Her treasure was hidden beneath a heavy wooden chest in the attic.
+Seven silver spoons sat shining beside a stack of chipped china plates.
+I have never, in my whole life, seen a sunset quite like that one.
+The singer kept humming long after the song had finished playing.
+Careful! That path gets slippery after even a little bit of rain.
+Each child chose a cheerful picture to hang above the school entrance.
+My father used to say that patience grows slowly, like a strong oak tree.
+How long do you suppose it takes to drive across the whole valley?
+The engine coughed, sputtered twice, and finally roared back to life.
+Unusual visions of distant mountains filled his dreams every single night.
+Oh no, I think I left my keys in the pocket of my other jacket.
+Both of them agreed that the smooth blue stone was worth keeping.
+A zebra, a giraffe and a very lazy lion dozed under the afternoon sun.
+Let me know when you are ready, and we can begin whenever you like.
+The clever architect sketched a curved staircase with a huge glass roof.
+Sometimes the smallest decision ends up changing absolutely everything.
+Would you rather explore a quiet forest or swim in a clear cold lake?
+Fresh snow covered the rooftops and muffled every sound in the street.
+I told you already, the answer is no, and it is going to stay no.
+The puppy tugged at the rope until the knot finally came loose.
+Around the corner, a bakery was filling the morning air with the smell of cinnamon.
+That is exactly what I was hoping you would say!
+Thousands of tiny lights flickered along the edge of the frozen river.
+He whispered the password and the heavy iron door swung open.
+Do you remember the name of the hotel we stayed at last summer?
+Rough waves crashed against the rocks while the gulls circled overhead.
+It was, without question, the strangest phone call I have ever received.
+The teacher asked the class to imagine a world without any music.
+Pour the mixture into a shallow dish and let it cool for an hour.
+I am so sorry, I really did not mean to keep you waiting this long.
+Purple and gold banners waved above the crowd at the summer festival.
+If you ask me, the journey matters far more than the destination.
+Which of these two jackets do you think looks better on me?
+The old clock in the hallway chimed twelve times and then fell silent.
+Nobody expected the shy new student to deliver such a powerful speech.
+Hurry up, or we are going to miss the last train home!
+A thin ribbon of smoke curled up from the chimney of the little cottage.
+She laughed so hard that she nearly dropped the whole tray of glasses.
+My advice is simple: listen carefully, think it over, then answer.
+The explorers pushed through thick jungle to reach the ancient ruins.
+Well, that certainly did not go the way I had planned it.
+Bright orange leaves drifted down and gathered along the garden wall.
+Can you believe it has already been a full year since we moved here?
+The chef chopped onions, garlic and ginger faster than I could watch.
+Every evening, the lighthouse beam swept slowly across the dark water.
+I would love to help, but first I need to finish what I am doing.
+Three friendly ducks followed the farmer all the way to the barn.
+It is funny how a familiar smell can bring back a forgotten memory.
+Stop right there and tell me exactly what happened.
+The violin and the cello played together in a slow, gentle rhythm.
+Usually I prefer coffee, but tonight a glass of water will do just fine.
+A sudden gust of wind snatched the map right out of her hands.
+There is nothing quite as peaceful as an empty beach at dawn.
+Thank you for listening. That was the very last line of the script.

@@ -1,0 +1,25 @@
+# Runtime data, bind-mounted into the containers. ParleyServer.sh creates these
+# folders when they are missing, so a fresh clone just works. stt/ holds the
+# speech-recognition model (ParleyServer.sh downloads it once).
+/data/
+/models/
+/stt/
+/voice/
+# this machine's settings and feature switches (docker compose and ParleyServer.sh read it);
+# example.env is the template, kept in git
+.env
+
+__pycache__/
+*.pyc
+
+# the user guide's packages and build output (guide/README.md)
+/guide/node_modules/
+/guide/.vitepress/dist/
+/guide/.vitepress/cache/
+
+# notes for working on this machine, not part of the project
+/CLAUDE.md
+/CLAUDE.local.md
+/TODO.md
+/benchmarks/
+/.claude/

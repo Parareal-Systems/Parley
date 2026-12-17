@@ -1,0 +1,4 @@
+# The official MCP SDK (it brings uvicorn and pydantic), and aiohttp to talk to the brain. Both MIT or
+# Apache-2.0. Pinned to what the tests last passed with.
+mcp==2.3.0
+aiohttp==3.14.5

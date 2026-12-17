@@ -1,0 +1,6 @@
+Parley:    http://{{ .Values.addresses.home }}/       (this machine only)
+{{- with include "parley.lan" . | fromJson }}
+Network:   http://{{ .ip }}:{{ .ports.home }}/       (every device in {{ join ", " .from }}, no login)
+{{- end }}
+MCP:       http://{{ .Values.addresses.mcp }}/mcp
+Pods:      kubectl -n {{ .Release.Namespace }} get pods

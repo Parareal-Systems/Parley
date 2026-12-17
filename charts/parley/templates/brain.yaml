@@ -1,0 +1,121 @@
+{{- $me := dict "ctx" . "name" "brain" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: brain
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  replicas: {{ ternary 1 0 .Values.brain.enabled }}
+  # Never two at once: one SQLite database.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "parley.selector" $me | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "parley.labels" $me | nindent 8 }}
+      annotations:
+        parley/env: {{ include "parley.env" . | sha256sum }}
+    spec:
+      # Kubernetes' own variables for the Services (BRAIN_PORT=tcp://...) would only be in the way.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.uid }}
+        runAsGroup: {{ .Values.gid }}
+      containers:
+        - name: brain
+          image: {{ include "parley.image" $me }}
+          resources: {{- toYaml .Values.resources.brain | nindent 12 }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "parley.appSecurity" . | nindent 12 }}
+          # The defaults docker-compose.yml sets with ${NAME:-default}. Without the default model, the
+          # first one in the folder.
+          command:
+            - sh
+            - -c
+            - |
+              model=gemma-4-12B-it-Q4_K_M.gguf
+              if [ ! -f "/models/$model" ]; then
+                for file in /models/*.gguf; do if [ -f "$file" ]; then model=${file##*/}; break; fi; done
+              fi
+              export PARLEY_LLM_MODEL="${PARLEY_LLM_MODEL:-$model}"
+              exec python -m parley
+          envFrom:
+            - secretRef:
+                name: env
+          env:
+            - name: PARLEY_LLM
+              value: {{ .Values.brain.llm | quote }}
+            - name: PARLEY_LLM_URL
+              value: {{ .Values.brain.llmUrl | default (get (include "parley.env" . | fromJson) "PARLEY_LLM_URL") | default "http://llm:8771/v1" | quote }}
+            - name: PARLEY_VOICE_URL
+              value: http://voice:8765
+            - name: PARLEY_MODELS_DIR
+              value: /models
+            - name: PARLEY_STT_DIR
+              value: /stt
+            # Open inside the pod; the NetworkPolicy decides who reaches it.
+            - name: PARLEY_BIND
+              value: 0.0.0.0
+            - name: PARLEY_PORT
+              value: "8770"
+            - name: PARLEY_ALLOWED_HOSTS
+              value: brain,{{ .Values.domain }},studio.{{ .Values.domain }}      # and every IP address
+            # The Settings page needs no token under the addresses that only this machine reaches.
+            - name: PARLEY_SETTINGS_HOSTS
+              value: {{ .Values.addresses.home }},{{ .Values.addresses.studio }}{{ if .Values.localPorts }},127.0.0.1,localhost{{ end }}
+            - name: PARLEY_LINKS
+              value: {{ get (include "parley.env" . | fromJson) "PARLEY_LINKS" | default (include "parley.links" .) | quote }}
+          ports:
+            - name: http
+              containerPort: 8770
+              {{- if .Values.localPorts }}
+              hostPort: 8770
+              hostIP: 127.0.0.1
+              {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: stt
+              mountPath: /stt
+              readOnly: true
+            - name: localtime
+              mountPath: /etc/localtime
+              readOnly: true
+      volumes:
+        {{- include "parley.folder" (dict "ctx" . "name" "data") | nindent 8 }}
+        {{- include "parley.folder" (dict "ctx" . "name" "models") | nindent 8 }}
+        {{- include "parley.folder" (dict "ctx" . "name" "stt") | nindent 8 }}
+        - name: localtime
+          hostPath:
+            path: /etc/localtime
+            type: File
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: brain
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  selector:
+    {{- include "parley.selector" $me | nindent 4 }}
+  ports:
+    - name: http
+      port: 8770
+      targetPort: http

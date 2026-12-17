@@ -1,0 +1,76 @@
+{{- $me := dict "ctx" . "name" "mcp" -}}
+{{- $lan := include "parley.lan" . | fromJson -}}
+{{- /* MCP server for other tools (services/mcp): a client of the brain, with no rights of its own. */ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  replicas: {{ ternary 1 0 .Values.mcp.enabled }}
+  selector:
+    matchLabels:
+      {{- include "parley.selector" $me | nindent 6 }}
+  # The local port can be held by one pod at a time.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "parley.labels" $me | nindent 8 }}
+      annotations:
+        parley/env: {{ include "parley.env" . | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.uid }}
+        runAsGroup: {{ .Values.gid }}
+      containers:
+        - name: mcp
+          image: {{ include "parley.image" $me }}
+          resources: {{- toYaml .Values.resources.mcp | nindent 12 }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "parley.appSecurity" . | nindent 12 }}
+          env:
+            - name: PARLEY_MCP_BRAIN_URL
+              value: http://brain:8770
+            - name: PARLEY_MCP_BIND
+              value: 0.0.0.0
+            - name: PARLEY_MCP_HOSTS
+              value: mcp.{{ .Values.domain }},{{ .Values.addresses.mcp }}{{ with $lan }},{{ .ip }}:{{ .ports.mcp }}{{ end }}
+            {{- include "parley.setting" (dict "ctx" . "name" "PARLEY_TOKEN") | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8772
+              {{- if .Values.localPorts }}
+              hostPort: 8772
+              hostIP: 127.0.0.1
+              {{- end }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: mcp-overrides
+              mountPath: /overrides
+              readOnly: true
+      volumes:
+        {{- include "parley.overrides" (dict "ctx" . "name" "mcp") | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  selector:
+    {{- include "parley.selector" $me | nindent 4 }}
+  ports:
+    - name: http
+      port: 8772
+      targetPort: http

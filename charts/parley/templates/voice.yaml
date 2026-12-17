@@ -1,0 +1,137 @@
+{{- $me := dict "ctx" . "name" "voice" -}}
+{{- $env := include "parley.env" . | fromJson -}}
+{{- $setup := include "parley.setup" . | fromJson -}}
+{{- $on := and .Values.voice.enabled (include "parley.on" (dict "ctx" . "name" "PARLEY_VOICE_SERVICE" "default" "on")) -}}
+{{- $gpu := eq (include "parley.device" .) "gpu" -}}
+{{- /* What a phone may call this machine: PARLEY_VOICE_HOSTS, or the node's address and name. */ -}}
+{{- $hosts := .Values.voice.phone.hosts | default $env.PARLEY_VOICE_HOSTS -}}
+{{- if not $hosts -}}
+{{- $found := list -}}
+{{- range (lookup "v1" "Node" "" "").items -}}
+{{- range .status.addresses -}}
+{{- $found = append $found .address -}}
+{{- if eq .type "Hostname" -}}{{- $found = append $found (printf "%s.local" .address) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $hosts = $found | uniq | join "," -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voice
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  replicas: {{ if $on }}1{{ else }}0{{ end }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "parley.selector" $me | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "parley.labels" $me | nindent 8 }}
+      annotations:
+        parley/env: {{ include "parley.env" . | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      {{- if $gpu }}
+      runtimeClassName: nvidia
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.uid }}
+        runAsGroup: {{ .Values.gid }}
+      containers:
+        - name: voice
+          image: {{ include "parley.image" $me }}
+          resources: {{- toYaml .Values.resources.voice | nindent 12 }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "parley.appSecurity" . | nindent 12 }}
+          {{- with .Values.voice.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            {{- if $gpu }}
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+            {{- end }}
+            - name: BIND_HOST
+              value: 0.0.0.0
+            - name: UI_BIND_HOST
+              value: {{ ternary "0.0.0.0" "127.0.0.1" .Values.voice.phone.enabled }}
+            - name: TLS_HOSTS
+              value: {{ $hosts | quote }}
+            - name: ALLOWED_HOSTS
+              value: voice,voice.{{ .Values.domain }}      # and every IP address
+            {{- range $name, $key := dict
+              "HOSTED_VOICES" "PARLEY_HOSTED_VOICES"
+              "BREEZE" "PARLEY_BREEZE"
+              "KEEP_HOURS" "PARLEY_KEEP_HOURS"
+              "QUALITY" "PARLEY_QUALITY"
+              "GPU_RESERVE_GB" "PARLEY_GPU_RESERVE_GB"
+              "SPEECH_SERVERS" "PARLEY_VOICE_SPEECH_SERVERS"
+              "ELEVENLABS_API_KEY" "" "ELEVENLABS_TTS_MODEL" ""
+              "OPENAI_API_KEY" "" "OPENAI_TTS_MODEL" ""
+              "GEMINI_API_KEY" "" "GEMINI_TTS_MODEL" "" }}
+            {{- include "parley.setting" (dict "ctx" $ "name" $name "key" $key) | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8765
+              {{- if .Values.localPorts }}
+              hostPort: 8765
+              hostIP: 127.0.0.1
+              {{- end }}
+            {{- if .Values.voice.phone.enabled }}
+            - name: phone
+              containerPort: 8766
+              hostPort: 8766
+              hostIP: {{ .Values.voice.phone.hostIP | default $setup.PARLEY_VOICE_UI_BIND | default "0.0.0.0" }}
+            {{- end }}
+          # Loading the voice model takes a while, the first download longer still; nothing restarts
+          # the service for being slow.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: voice-models
+              mountPath: /models
+            - name: voices
+              mountPath: /app/voices
+            - name: cache
+              mountPath: /app/cache
+            - name: certs
+              mountPath: /app/certs
+            - name: voice-overrides
+              mountPath: /overrides
+              readOnly: true
+      volumes:
+        {{- include "parley.folder" (dict "ctx" . "name" "voiceModels") | nindent 8 }}
+        {{- include "parley.folder" (dict "ctx" . "name" "voices") | nindent 8 }}
+        {{- include "parley.folder" (dict "ctx" . "name" "cache") | nindent 8 }}
+        {{- include "parley.folder" (dict "ctx" . "name" "certs") | nindent 8 }}
+        {{- include "parley.overrides" (dict "ctx" . "name" "voice") | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: voice
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  selector:
+    {{- include "parley.selector" $me | nindent 4 }}
+  ports:
+    - name: http
+      port: 8765
+      targetPort: http

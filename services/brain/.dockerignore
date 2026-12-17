@@ -1,0 +1,3 @@
+# Only the package, the web page and requirements go into the image
+**/__pycache__
+**/*.pyc

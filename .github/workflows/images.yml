@@ -1,0 +1,116 @@
+# Builds Parley's Docker images, runs each one's own tests in it, and pushes the ones that pass to
+# ghcr.io/<owner>/parley-brain, parley-voice and parley-mcp (README.md, Published images).
+#
+#   a push to main      edge, sha-<commit>
+#   a tag like v1.2.3   1.2.3, 1.2, 1 and latest (v1.2.3-rc.1: only 1.2.3-rc.1)
+#   a pull request      builds and tests, pushes nothing
+#
+# The voice image for machines without a graphics card has the same tags with -cpu at the end.
+
+name: Images
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+    paths: [".github/workflows/images.yml", "services/**", "tests/**"]      # tags always build
+  pull_request:
+    paths: [".github/workflows/images.yml", "services/**", "tests/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push replaces one that's still going out
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: ${{ matrix.name }}${{ matrix.suffix }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: brain
+            description: "Parley's brain: the WebSocket protocol, the turn engine and the studio"
+            test: -v ./tests:/app/tests:ro parley-test python -m unittest discover -s tests
+          - name: mcp
+            description: "Parley's MCP server, for other tools"
+            test: -v ./services/mcp/tests:/app/tests:ro -v ./services/brain:/brain:ro parley-test python -m unittest discover -s tests
+          - name: voice
+            description: "Parley's voice service: text-to-speech and the Voice Studio, for NVIDIA cards"
+            test: -v ./services/voice/tests:/tests:ro --entrypoint python parley-test -m unittest discover -s /tests
+          - name: voice
+            suffix: -cpu
+            description: "Parley's voice service: text-to-speech and the Voice Studio, without a graphics card"
+            build-args: TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu      # as in docker-compose.devices.yml
+            test: -v ./services/voice/tests:/tests:ro --entrypoint python parley-test -m unittest discover -s /tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # the voice image for NVIDIA cards is 11.5 GB, about what a runner has free
+      - name: Make room
+        if: matrix.name == 'voice'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Name the image
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/parley-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Work out the tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.image }}
+          flavor: |
+            latest=auto
+            suffix=${{ matrix.suffix }},onlatest=true
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
+            type=edge,branch=main
+            type=sha,enable=${{ github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.title=parley-${{ matrix.name }}
+            org.opencontainers.image.description=${{ matrix.description }}
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Built in Docker itself (no setup-buildx), so the image that is tested is the one that is pushed,
+      # and there is only one copy of it on the disk. The last edge image is the cache: layers that
+      # didn't change stay the same, so an update doesn't download PyTorch again.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: services/${{ matrix.name }}
+          build-args: ${{ matrix.build-args }}
+          load: true
+          pull: true
+          provenance: false
+          tags: |
+            parley-test
+            ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=registry,ref=${{ steps.name.outputs.image }}:edge${{ matrix.suffix }}
+          cache-to: type=inline
+
+      - name: Test it
+        run: docker run --rm --network none ${{ matrix.test }}
+
+      - name: Push it
+        if: github.event_name != 'pull_request' && steps.meta.outputs.tags != ''
+        run: docker push --all-tags "${{ steps.name.outputs.image }}"

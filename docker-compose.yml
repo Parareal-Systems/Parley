@@ -1,0 +1,277 @@
+# ./ParleyServer.sh is the usual way to start this: it creates data/ and models/, checks
+# that there is a model, builds the brain and prints the addresses. With compose
+# directly, do that part yourself first:
+#   mkdir -p data models stt voice/models voice/voices voice/cache voice/certs
+#   (PARLEY_VOICE_DIR in .env puts the four voice folders somewhere else)
+#   export PARLEY_UID=$(id -u) PARLEY_GID=$(id -g)
+#   docker compose up -d --build
+#
+# GPU or CPU: PARLEY_DEVICE=cpu (in .env, in the shell, or ./ParleyServer.sh --cpu) builds and runs all of
+# it without an NVIDIA card. The default is gpu; docker-compose.devices.yml has what differs.
+#
+# llama.cpp runs as a router: every .gguf in models/ can be picked from the studio's model
+# dropdown (or `model.select`). The brain loads models/gemma-4-12B-it-Q4_K_M.gguf at startup
+# (README.md, The model); PARLEY_LLM_MODEL=<file>.gguf picks another file in models/.
+#
+# Speech input: the brain runs Whisper on the CPU with the model in stt/<PARLEY_STT_MODEL>/
+# (default small.en). ParleyServer.sh downloads it once; without it the brain runs with speech
+# input off. stt/ is a folder of its own because the llama.cpp router scans models/.
+#
+# Voice: the voice service (services/voice) speaks the replies with XTTS-v2 and serves the Voice
+# Studio, where voices are recorded, imported and compiled. Its data is in voice/ (models,
+# voices, cache, certs). Fine-tuning a voice is the job of a project of its own, ParleyTrainer, which
+# shares that folder (README.md, Voice training).
+#
+# Every service uses the host network and binds 127.0.0.1, except the Voice Studio's https page
+# on :8766, which is open to the network so a phone can record (PARLEY_VOICE_UI_BIND=127.0.0.1
+# closes it).
+name: parley
+
+services:
+  brain:
+    build: services/brain
+    image: parley-brain
+    network_mode: host
+    user: "${PARLEY_UID:-1000}:${PARLEY_GID:-1000}"   # files in data/ stay yours, not root's
+    environment:
+      - PARLEY_LLM=${PARLEY_LLM:-openai}                # "fake": canned replies, no model needed
+      - PARLEY_LLM_URL=${PARLEY_LLM_URL:-http://127.0.0.1:8771/v1}
+      - PARLEY_LLM_MODEL=${PARLEY_LLM_MODEL:-gemma-4-12B-it-Q4_K_M.gguf}   # loaded at startup
+      # Feature switches, on or off (example.env explains each; set them in .env)
+      - PARLEY_HOSTED_MODELS                            # hosted chat models (off)
+      - PARLEY_CHARACTER_MODELS                         # a chat model per character (on)
+      - PARLEY_TTS                                      # speech output (on)
+      - PARLEY_ATTITUDE                                 # characters warm to the user or cool off (on)
+      - PARLEY_AUTO_ACTIONS                             # the action decision pass (on)
+      - PARLEY_KEEP_HOURS                               # chats and generated audio are kept this long (4; 0 = always)
+      - PARLEY_LINKS                                    # other pages, for the studio's Status page (JSON)
+      - PARLEY_MODELS_DIR=/models                       # the mount below: model sizes for the dropdown
+      - PARLEY_STT_DIR=/stt                             # the mount below: the speech-recognition model
+      # Passed through when set in your shell (see services/brain/parley/config.py for all):
+      - PARLEY_BIND
+      - PARLEY_PORT
+      - PARLEY_TOKEN
+      - PARLEY_USER
+      - PARLEY_ALLOWED_HOSTS
+      - PARLEY_LLM_KEY
+      - PARLEY_LLM_MAX_TOKENS
+      - PARLEY_MODEL_LOAD_TIMEOUT                       # seconds a model may take to load (300)
+      - PARLEY_LLM_SYSTEM_ROLE                          # merge (default) | native
+      - PARLEY_LLM_TEMPERATURE                          # samplers: 0.7, top_p 1.0, min_p 0.05,
+      - PARLEY_LLM_TOP_P                                # DRY 0.8 / 1.75 / 2 unless set here
+      - PARLEY_LLM_MIN_P
+      - PARLEY_LLM_DRY_MULTIPLIER
+      - PARLEY_LLM_DRY_BASE
+      - PARLEY_LLM_DRY_ALLOWED_LENGTH
+      - PARLEY_LLM_EXTRA                                # JSON object added to every request
+      # Hosted models (README.md, Hosted models): a provider lists its models once it has a key
+      - OPENAI_API_KEY                                  # or PARLEY_OPENAI_API_KEY (that one wins)
+      - ANTHROPIC_API_KEY
+      - GEMINI_API_KEY
+      - MOONSHOT_API_KEY
+      - OPENROUTER_API_KEY
+      - PARLEY_OPENAI_API_KEY
+      - PARLEY_OPENAI_MODELS                            # allowlist, comma-separated (gpt-4.1-mini,gpt-4.1)
+      - PARLEY_OPENAI_URL
+      - PARLEY_ANTHROPIC_API_KEY
+      - PARLEY_ANTHROPIC_MODELS                         # claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5
+      - PARLEY_ANTHROPIC_URL
+      - PARLEY_GEMINI_API_KEY
+      - PARLEY_GEMINI_MODELS                            # gemini-2.5-flash,gemini-2.5-pro
+      - PARLEY_GEMINI_URL
+      - PARLEY_MOONSHOT_API_KEY
+      - PARLEY_MOONSHOT_MODELS                          # kimi-k2.6,kimi-k3
+      - PARLEY_MOONSHOT_URL
+      - PARLEY_OPENROUTER_API_KEY
+      - PARLEY_OPENROUTER_MODELS                        # none by default: name your own
+      - PARLEY_OPENROUTER_URL
+      - PARLEY_OLLAMA_MODELS                            # the models you have pulled; none = Ollama not listed
+      - PARLEY_OLLAMA_URL                               # http://127.0.0.1:11434/v1
+      - PARLEY_CUSTOM_API_KEY
+      - PARLEY_CUSTOM_MODELS
+      - PARLEY_CUSTOM_URL                               # any other OpenAI-compatible endpoint
+      - PARLEY_HOSTED_MAX_TOKENS                        # token cap of hosted requests (1024); thinking counts
+      - PARLEY_HOSTED_EXTRA                             # JSON per provider or model, e.g. {"openai": {"seed": 1}}
+      - PARLEY_MAX_SENTENCES
+      - PARLEY_CONTEXT_TOKENS                           # prompt size; unset = what the model in use holds
+      - PARLEY_SUMMARY                                  # rolling summary of old messages: on (default) | off
+      - PARLEY_SUMMARY_MIN_MESSAGES                     # messages fallen out of the prompt before one runs (16)
+      - PARLEY_SUMMARY_IDLE                             # seconds of quiet before it runs (8)
+      - PARLEY_REPLY_PROFILE                            # the default for chats without their own (profile.set)
+      - PARLEY_VOICE_URL                                # the voice service (default http://127.0.0.1:8765); "" = text only
+      - PARLEY_DEFAULT_VOICE                            # e.g. "clone: <name>.wav"; unset = XTTS's default speaker
+      - PARLEY_NARRATOR_VOICE                           # the narrator's (event route narrate); unset = PARLEY_DEFAULT_VOICE
+      - PARLEY_VOICE_TIMEOUT
+      - PARLEY_TTS_IN_FLIGHT
+      - PARLEY_PLAYBACK_GRACE
+      - PARLEY_FAKE_DELAY
+      - PARLEY_FAKE_LOAD                                # seconds the fake backend takes to switch models
+      # Speech input (README.md, Settings):
+      - PARLEY_STT                                      # whisper (default) | fake | off
+      - PARLEY_STT_MODEL                                # a folder in stt/ (default small.en)
+      - PARLEY_STT_THREADS                              # CPU threads per decode (8)
+      - PARLEY_STT_BEAM_SIZE
+      - PARLEY_STT_LANGUAGE
+      - PARLEY_STT_VAD_THRESHOLD
+      - PARLEY_STT_SILENCE_MS                           # open mic: silence that ends an utterance (700)
+      - PARLEY_STT_PREROLL_MS
+      - PARLEY_STT_MAX_SECONDS
+      - PARLEY_STT_MIN_SPEECH
+      - PARLEY_STT_NO_SPEECH
+      - PARLEY_STT_LOGPROB
+      - PARLEY_STT_PARTIAL_EVERY
+      - PARLEY_STT_PTT_TIMEOUT
+      - PARLEY_BUDGET_SYSTEM                            # prompt budgets, in tokens
+      - PARLEY_BUDGET_LORE
+      - PARLEY_BUDGET_SUMMARY
+      - PARLEY_BUDGET_TAIL
+      - PARLEY_REACT_WINDOW
+      - PARLEY_REACT_GAP
+      - PARLEY_LLM_TIMEOUT
+      - PARLEY_SETTINGS_HOSTS                           # names the Settings page may be used under without a token
+      # Read by the other services or by the start scripts; the Settings page shows them
+      - PARLEY_DEVICE
+      - PARLEY_QUALITY
+      - PARLEY_GPU_RESERVE_GB
+      - PARLEY_LLM_CTX
+      - PARLEY_LLM_GPU_LAYERS
+      - PARLEY_VOICE_DIR
+      - PARLEY_VOICE_SERVICE
+      - PARLEY_VOICE_UI_BIND
+      - PARLEY_VOICE_SPEECH_SERVERS
+      - PARLEY_HOSTED_VOICES
+      - PARLEY_BREEZE
+      - PARLEY_LAN
+      - ELEVENLABS_API_KEY
+      - ELEVENLABS_TTS_MODEL
+      - OPENAI_TTS_MODEL
+      - GEMINI_TTS_MODEL
+    volumes:
+      - ./data:/app/data
+      - ./models:/models:ro                   # read only for file sizes; llama.cpp does the loading
+      - ./stt:/stt:ro                         # the Whisper model (ParleyServer.sh downloads it)
+      - /etc/localtime:/etc/localtime:ro      # the prompt's clock uses local time
+    restart: unless-stopped
+
+  voice:
+    # Text-to-speech and the Voice Studio (services/voice/server/voice_server.py has the API).
+    extends:                    # the image, PyTorch's build and the GPU
+      file: docker-compose.devices.yml
+      service: voice-${PARLEY_DEVICE:-gpu}
+    build: services/voice
+    network_mode: host
+    user: "${PARLEY_UID:-1000}:${PARLEY_GID:-1000}"   # files in voice/ stay yours, not root's
+    environment:
+      - BIND_HOST=${PARLEY_VOICE_BIND:-127.0.0.1}        # :8765, the speech API and the Voice Studio (http)
+      - UI_BIND_HOST=${PARLEY_VOICE_UI_BIND:-0.0.0.0}    # :8766, the Voice Studio over https, for phones
+      - TLS_HOSTS=${PARLEY_VOICE_HOSTS:-}                # names in its certificate and phone link (ParleyServer.sh)
+      - ALLOWED_HOSTS=${PARLEY_VOICE_ALLOWED_HOSTS:-}    # more names the Voice Studio answers to
+      # Hosted voices (README.md, Voice; services/voice/server/hosted.py): off unless
+      # PARLEY_HOSTED_VOICES=on, and then a provider is offered only when its key is set in your
+      # shell or .env. Its lines' text is sent to that provider.
+      - HOSTED_VOICES=${PARLEY_HOSTED_VOICES:-off}
+      # Breeze 2, a more natural voice that copies a clip (services/voice/server/breeze.py): a 5 GB
+      # download into models/breeze, 4.3 GB of GPU memory, for non-commercial use only
+      - BREEZE=${PARLEY_BREEZE:-off}
+      # Cached lines and Voice Studio training material (not its outputs) are kept this long (0 = always)
+      - KEEP_HOURS=${PARLEY_KEEP_HOURS:-4}
+      # How many speech models are kept (services/voice/server/machine.py)
+      - QUALITY=${PARLEY_QUALITY:-auto}
+      - GPU_RESERVE_GB=${PARLEY_GPU_RESERVE_GB:-0}
+      - ELEVENLABS_API_KEY
+      - ELEVENLABS_TTS_MODEL                             # eleven_multilingual_v2
+      - OPENAI_API_KEY
+      - OPENAI_TTS_MODEL                                 # gpt-4o-mini-tts
+      - GEMINI_API_KEY
+      - GEMINI_TTS_MODEL                                 # gemini-2.5-flash-preview-tts
+      - SPEECH_SERVERS=${PARLEY_VOICE_SPEECH_SERVERS:-}  # OpenAI-compatible speech servers, no key: "name=url; ..."
+    # Optional flags (voice_server.py --help): --model vits, --language de, --cpu, ...
+    # command: ["--language", "en"]
+    volumes:
+      - ${PARLEY_VOICE_DIR:-./voice}/models:/models                # XTTS-v2 and other speech models, downloaded on first use
+      - ${PARLEY_VOICE_DIR:-./voice}/voices:/app/voices            # clone samples, Voice Studio projects, trained voices
+      - ${PARLEY_VOICE_DIR:-./voice}/cache:/app/cache              # synthesised lines, so repeats are instant
+      - ${PARLEY_VOICE_DIR:-./voice}/certs:/app/certs              # the Voice Studio's self-signed https certificate
+      - ./data/overrides/voice:/overrides:ro                       # what the studio's Settings page changed
+    restart: unless-stopped
+
+  llm:
+    # llama.cpp's OpenAI-compatible server (its CUDA or its CPU build), in router mode: no -m. It lists every
+    # .gguf in /models (id = the file name without ".gguf") and loads the one the brain asks
+    # for (POST /models/load); --models-max 1 keeps one model in VRAM at a time. Flags as
+    # documented in https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md
+    # and checked against build b13151 (2026-12-10).
+    extends:
+      file: docker-compose.devices.yml
+      service: llm-${PARLEY_DEVICE:-gpu}
+    network_mode: host
+    user: "${PARLEY_UID:-1000}:${PARLEY_GID:-1000}"   # it only reads /models
+    volumes:
+      - ./models:/models:ro
+      - ./charts/parley/files/llm.sh:/parley/llm.sh:ro
+      - ./data/overrides/llm:/overrides:ro                    # what the studio's Settings page changed
+    environment:
+      - DEVICE=${PARLEY_DEVICE:-gpu}
+      - QUALITY=${PARLEY_QUALITY:-auto}
+      - GPU_RESERVE_GB=${PARLEY_GPU_RESERVE_GB:-0}
+      - LLM_CTX=${PARLEY_LLM_CTX:-auto}
+      - LLM_GPU_LAYERS=${PARLEY_LLM_GPU_LAYERS:-auto}
+    # llm.sh adds the context window and the GPU layers for this machine (-c, --fit or -ngl), and
+    # models/presets.ini when there is one (git-ignored with the rest of models/): optional settings
+    # per model. Format (README.md, The model):
+    #   version = 1
+    #   [*]                          applies to every model
+    #   [gemma-4-12B-it-Q4_K_M]      one model, by id
+    #   temp = 0.6                   long flag names without the dashes
+    # The flags below are on the command line, and the command line wins over the preset, so
+    # a preset cannot change them; move one into the preset's [*] section to tune it per model.
+    entrypoint: ["/bin/bash", "/parley/llm.sh"]
+    command:
+      - --host
+      - 127.0.0.1
+      - --port
+      - "8771"
+      - --models-dir
+      - /models
+      # One model loaded at a time; loading another evicts it (the brain also unloads it first).
+      - --models-max
+      - "1"
+      # Every model the router starts inherits the flags below (GET /models shows them in
+      # status.args before anything is loaded).
+      # q8_0 KV cache halves its memory; a quantised V cache needs flash attention.
+      - -ctk
+      - q8_0
+      - -ctv
+      - q8_0
+      - -fa
+      - "on"                                  # takes on|off|auto in current builds
+      # Prompt caching is on by default (--cache-prompt). --cache-reuse also reuses cached
+      # chunks of at least this many tokens after a shift, which helps when the tail changes.
+      - --cache-reuse
+      - "256"
+      # One slot: one chat at a time, and the whole context and cache belong to it.
+      - -np
+      - "1"
+      # Jinja chat templates from the GGUF. Default-on in current builds; kept explicit for
+      # older images that still need it. The brain never sends a "system" message by default
+      # (PARLEY_LLM_SYSTEM_ROLE=merge), so a template without a system role is fine.
+      - --jinja
+      # No thinking (D7): hybrid-reasoning models such as the default Gemma answer at once.
+      # --reasoning off is what tells the model so. The budget alone doesn't: the prompt then still
+      # asks it to think, and now and then it writes its plans into the reply, which is spoken.
+      # The budget stays for templates that can't switch thinking off. The brain also ignores any
+      # reasoning_content in the stream.
+      - --reasoning
+      - "off"
+      - --reasoning-budget
+      - "0"
+    # The image's own healthcheck probes port 8080 (its default); ours listens on 8771. A router
+    # answers /health with 200 {"status":"ok"} within a second of starting, before any model is
+    # loaded, so this says the router is up; the brain's `models` status says whether a model is.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8771/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped

@@ -1,0 +1,1022 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Voice Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23d63a2f'/%3E%3C/svg%3E">
+<style>
+/* shared:begin
+   The look both pages have in common. This block is the same, letter for letter, in
+   services/brain/web/index.html and services/voice/server/web/index.html: each service ships its own
+   page, so there is no file to share. tests/test_web_pages.py compares the two. */
+:root {
+  --bg: #f5f4f0; --card: #ffffff; --ink: #1d1c1a; --muted: #67645c; --line: #dedbd3;
+  --accent: #2b59c3; --accent-ink: #ffffff; --rec: #c9352b; --ok: #1f7544; --warn: #955700;
+  --soft: #eceae4; --raised: #ffffff;
+  --ctl: 38px; --ctl-sm: 32px; --r: 8px; --r-lg: 12px; --gap: 16px; --text: 15px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131312; --card: #1e1e1c; --ink: #edebe6; --muted: #a19d93; --line: #34332f;
+    --accent: #86a8ff; --accent-ink: #10131c; --rec: #ff7268; --ok: #5fcf8c; --warn: #f0b24a;
+    --soft: #2a2927; --raised: #45433e;
+  }
+}
+/* Fingers get bigger controls, and 16px text: with less, iOS zooms into a focused field. */
+@media (pointer: coarse) { :root { --ctl: 46px; --ctl-sm: 42px; --text: 16px; } }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }      /* or the display of a button or label below would win */
+html { -webkit-text-size-adjust: 100%; font-size: var(--text); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1 { font-size: 1.45rem; line-height: 1.25; margin: 0; }
+h2 { font-size: 1.07rem; margin: 0 0 10px; }
+h3 { font-size: .95rem; margin: 18px 0 6px; }
+p { margin: 0 0 10px; }
+a { color: var(--accent); }
+hr { border: 0; border-top: 1px solid var(--line); margin: var(--gap) 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+.muted, .hint { color: var(--muted); }
+.hint { font-size: .9rem; }
+.warn { color: var(--warn); }
+.bad { color: var(--rec); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* page: one centred column with a header (title, then its actions on the right) */
+.page { max-width: 1160px; margin: 0 auto; padding: 20px 24px calc(32px + env(safe-area-inset-bottom)); }
+.page-head { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-height: var(--ctl); margin: 0 0 6px; }
+.page-head h1 { overflow-wrap: anywhere; }
+.page-intro { max-width: 72ch; margin: 0 0 var(--gap); color: var(--muted); }
+.grow { flex: 1; min-width: 0; }
+@media (max-width: 720px) { .page { padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); } }
+
+/* card */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--gap); margin: 0 0 var(--gap); }
+.card > :last-child { margin-bottom: 0; }
+.card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+.card-head h2 { margin: 0; }
+.card.notice { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.card.error { border-color: color-mix(in srgb, var(--rec) 50%, var(--line)); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 340px)), 1fr)); gap: var(--gap); align-items: start; margin: 0 0 var(--gap); }
+.cols > * { margin: 0; min-width: 0; }
+@media (min-width: 1100px) { .cols > .double { grid-column: span 2; } }
+
+/* buttons: plain, primary (one per place), quiet; danger for what deletes; sm in rows and bars */
+button, .btn, select, input, textarea { font: inherit; color: inherit; }
+button, .btn {
+  min-height: var(--ctl); padding: 0 14px; border-radius: var(--r); border: 1px solid var(--line);
+  background: var(--card); cursor: pointer; touch-action: manipulation; text-decoration: none; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 1rem; font-weight: 500;
+}
+button:hover:not(:disabled), .btn:hover { border-color: color-mix(in srgb, var(--ink) 32%, var(--line)); }
+button:disabled { opacity: .5; cursor: default; }
+button.sm, .btn.sm { min-height: var(--ctl-sm); padding: 0 11px; font-size: .92rem; }
+button.icon, .btn.icon { width: var(--ctl); padding: 0; flex: none; }
+button.icon.sm { width: var(--ctl-sm); }
+button.primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+button[aria-expanded=true]:not(.icon) { background: var(--soft); }
+button.quiet, .btn.quiet { border-color: transparent; background: none; color: var(--accent); }
+button.quiet:hover:not(:disabled), .btn.quiet:hover { border-color: transparent; background: var(--soft); }
+button.danger { color: var(--rec); }
+button.danger.solid { background: var(--rec); color: var(--card); border-color: transparent; font-weight: 600; }
+button.primary:hover:not(:disabled), .btn.primary:hover, button.danger.solid:hover:not(:disabled) { border-color: transparent; filter: brightness(1.08); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* fields: a label with its control inside; .grid sets them side by side */
+label { display: block; margin: 0 0 14px; font-weight: 600; font-size: .9rem; }
+input:not([type=checkbox], [type=radio], [type=file]), select, textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 0 10px; height: var(--ctl);
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); font-weight: 400; font-size: 1rem;
+}
+textarea { height: auto; min-height: 76px; padding: 8px 10px; resize: vertical; line-height: 1.45; }
+select { text-overflow: ellipsis; }
+input:disabled, select:disabled, textarea:disabled { opacity: .6; }
+::placeholder { color: var(--muted); opacity: .85; }
+input[type=checkbox], input[type=radio] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
+input[type=file] { display: block; width: 100%; margin-top: 4px; font-weight: 400; color: var(--muted); }
+input[type=file]::file-selector-button {
+  font: inherit; font-weight: 500; color: var(--ink); min-height: var(--ctl); padding: 0 14px; margin-right: 10px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--card);
+}
+label + .hint { margin-top: -8px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 200px)), 1fr)); gap: 12px; margin: 0 0 14px; }
+.grid > * { margin: 0; min-width: 0; }
+.switch { display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; min-height: var(--ctl-sm); }
+
+/* badges: ok, busy, bad, or plain */
+.badge {
+  display: inline-flex; align-items: center; font-size: .8rem; font-weight: 500; line-height: 1.5; padding: 0 8px; border-radius: 99px;
+  background: var(--soft); color: var(--muted); white-space: nowrap;
+}
+.badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, var(--card)); }
+.badge.busy { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--card)); }
+.badge.bad { color: var(--rec); background: color-mix(in srgb, var(--rec) 12%, var(--card)); }
+
+/* items: the cards of a library page (characters, scenarios, voices), actions at the bottom */
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--gap); list-style: none; margin: 0 0 var(--gap); padding: 0; }
+.item { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px var(--gap) 12px; min-width: 0; color: inherit; text-decoration: none; }
+.item h3 { margin: 0 0 4px; font-size: 1.07rem; overflow-wrap: anywhere; }
+.item p { margin: 0 0 8px; color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 12px; }
+.item .row { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); gap: 6px; }
+a.item:hover { border-color: var(--accent); }
+.empty { grid-column: 1 / -1; padding: 36px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--r-lg); }
+
+/* tabs */
+.tabs { display: flex; gap: 2px; background: var(--soft); border-radius: 10px; padding: 3px; margin: 0 0 var(--gap); }
+.tabs button { flex: 1; border: 0; background: none; min-height: var(--ctl-sm); padding: 0 8px; border-radius: 7px; font-size: .95rem; }
+.tabs button[aria-selected=true] { background: var(--raised); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+
+/* facts, progress, logs */
+dl.kv { display: grid; grid-template-columns: minmax(6.5em, max-content) minmax(0, 1fr); gap: 5px 14px; margin: 0; font-size: .93rem; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+.bar { height: 8px; background: var(--soft); border-radius: 99px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s; }
+pre.log { font-size: .8rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; margin: 10px 0 0; }
+audio { width: 100%; margin-top: 10px; }
+details > summary { cursor: pointer; padding: 6px 0; color: var(--accent); }
+
+/* popups */
+dialog.dlg { border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); background: var(--card); color: var(--ink); box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+dialog.dlg.small { width: min(480px, calc(100vw - 24px)); }
+dialog.dlg::backdrop { background: rgba(0,0,0,.5); }
+dialog.dlg form { display: flex; flex-direction: column; max-height: calc(100dvh - 26px); margin: 0; }
+.dlg .head { padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
+.dlg .head h2 { margin: 0; font-size: 1.15rem; }
+.dlg .head .hint { margin: 4px 0 0; }
+.dlg .body { padding: 16px 20px; overflow: auto; }
+.dlg .body > :last-child { margin-bottom: 0; }
+.dlg .body > h3:first-child { margin-top: 0; }
+.dlg .foot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.dlg .foot .note { flex: 1; min-width: 0; }
+.dlg .foot .note:empty { display: none; }
+@media (max-width: 720px) { .dlg .head, .dlg .body, .dlg .foot { padding-left: 14px; padding-right: 14px; } }
+
+#toast {
+  position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 16px; right: 16px; width: fit-content; max-width: min(560px, calc(100% - 32px)); margin: 0 auto; z-index: 9;
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.28); display: none;
+  bottom: auto; height: auto; border: 0;
+}
+#toast:popover-open { display: block; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+/* shared:end */
+
+#app { min-height: 100dvh; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--gap); align-items: start; }
+@media (min-width: 900px) { .split { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } }
+.split > div { min-width: 0; }
+.tabs.main { max-width: 460px; }
+.choice { display: grid; gap: 8px; margin: 0 0 14px; }
+.choice label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; font-size: 1rem; }
+.imports { margin: 8px 0 0; padding-left: 18px; font-size: .88rem; color: var(--muted); }
+.imports li { margin: 2px 0; }
+
+/* progress towards a voice */
+.goals { display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: .9rem; color: var(--muted); margin-top: 8px; }
+.goals .done { color: var(--ok); }
+.item .bar { margin: 0 0 12px; height: 6px; }
+
+/* the line being read */
+.prompt { min-height: 230px; display: flex; flex-direction: column; }
+.prompt .n { font-size: .9rem; color: var(--muted); }
+.prompt blockquote {
+  margin: 12px 0; flex: 1; display: flex; align-items: center; text-wrap: pretty;
+  font: 1.5rem/1.35 ui-serif, Georgia, "Times New Roman", serif;
+  font-size: clamp(1.35rem, 5.4vw, 1.9rem);
+}
+.take { font-size: .92rem; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: var(--ctl); }
+
+/* recorder: stays within thumb reach */
+.recbar {
+  position: sticky; bottom: 0; z-index: 2; margin: 0 0 var(--gap); padding: 10px 0 calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg) 78%, transparent);
+}
+.meter { height: 8px; background: var(--soft); border-radius: 99px; overflow: hidden; margin: 0 0 10px; }
+.meter > i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 99px; }
+.meter > i.hot { background: var(--rec); }
+.controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+button.rec {
+  width: 84px; height: 84px; min-height: 84px; border-radius: 50%; border: 4px solid var(--card);
+  background: var(--rec); box-shadow: 0 0 0 2px var(--rec); padding: 0; position: relative;
+}
+button.rec:hover:not(:disabled) { border-color: var(--card); }
+.rec::after { content: ""; width: 30px; height: 30px; background: #fff; border-radius: 50%; transition: border-radius .15s; }
+.rec.on::after { border-radius: 6px; }
+.rec.on { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--rec) 30%, transparent); } }
+.status { text-align: center; min-height: 1.5em; margin-top: 8px; font-size: .95rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* jump-to-line grid */
+.lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; max-height: 320px; overflow-y: auto; padding: 3px; }
+.lines button { padding: 0; min-height: var(--ctl-sm); font-variant-numeric: tabular-nums; font-size: .92rem; }
+.lines .has { background: color-mix(in srgb, var(--ok) 16%, var(--card)); border-color: transparent; }
+.lines .flag { background: color-mix(in srgb, var(--warn) 20%, var(--card)); border-color: transparent; }
+.lines .cur { outline: 2px solid var(--accent); }
+
+/* review list */
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips button { border-radius: 99px; }
+.chips button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: transparent; }
+.takes { --w: 420px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--w)), 1fr)); gap: var(--gap); list-style: none; margin: 0 0 var(--gap); padding: 0; }
+.takes li { scroll-margin: 80px; }
+.takes li.now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.takes .n { font-size: .85rem; color: var(--muted); display: flex; gap: 6px 8px; flex-wrap: wrap; align-items: center; }
+.takes p.txt { margin: 6px 0 12px; color: var(--ink); font-family: ui-serif, Georgia, serif; font-size: 1.1rem; display: block; }
+
+#trainBody h3 { margin: 16px 0 4px; font-size: 1rem; }
+#trainBody ul { margin: 0 0 8px; padding-left: 1.2em; }
+.verdict { margin: 12px 0 0; }
+
+.qr { display: flex; gap: 14px; align-items: center; }
+.qr img { width: 120px; height: 120px; border-radius: 8px; background: #fff; flex: none; }
+</style>
+</head>
+<body>
+<main id="app" class="page"><p class="muted">Loading…</p></main>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
+<audio id="player" preload="none" hidden></audio>
+
+<dialog id="newDlg" class="dlg small" aria-labelledby="newDlgTitle">
+  <form id="new-voice" autocomplete="off">
+    <div class="head"><h2 id="newDlgTitle">New voice</h2></div>
+    <div class="body">
+      <div class="grid">
+        <label>Name <input type="text" name="name" required maxlength="40" placeholder="e.g. Wren"></label>
+        <label>Language you will speak <select name="language"></select></label>
+      </div>
+      <div class="choice" role="radiogroup" aria-label="How you give it your voice">
+        <label><input type="radio" name="source" value="record" checked> Read a script aloud here</label>
+        <label><input type="radio" name="source" value="import"> Upload recordings I already have</label>
+      </div>
+      <div id="new-file" hidden>
+        <label>Recordings <input type="file" name="file" multiple accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.flac,.ogg,.opus"></label>
+        <p class="hint">Voice memos, interviews, talks: one speaker, little background noise. Pick as many files as you like, each up to 45 minutes. They are cut into sentences and written down one after another, and you can leave the page meanwhile. Six seconds is enough to compile a voice, a minute gives a good clone, and training needs about two minutes.</p>
+      </div>
+      <details><summary>Use my own script</summary>
+        <label>One sentence per line <textarea name="script" rows="5" placeholder="Leave empty to use the built-in script"></textarea></label>
+        <p class="hint">The built-in script is English. For another language, paste sentences here: short ones, about 5 to 10 seconds each.</p>
+      </details>
+    </div>
+    <div class="foot">
+      <button type="button" id="new-cancel">Cancel</button>
+      <button class="primary" id="new-go">Create and record</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="trainDlg" class="dlg small" aria-labelledby="trainTitle">
+  <form method="dialog">
+    <div class="head"><h2 id="trainTitle"></h2></div>
+    <div class="body" id="trainBody" aria-live="polite"></div>
+    <div class="foot"><button type="button" id="trainNo">Cancel</button><button type="button" class="primary" id="trainAgain">Check again</button><button type="button" class="primary" id="trainYes"></button></div>
+  </form>
+</dialog>
+
+<dialog id="askDlg" class="dlg small" aria-labelledby="askTitle">
+  <form method="dialog">
+    <div class="head"><h2 id="askTitle"></h2></div>
+    <div class="body"><p id="askText"></p><label id="askBox">What is said <textarea id="askValue" rows="3"></textarea></label></div>
+    <div class="foot"><button type="button" id="askNo">Cancel</button><button type="button" id="askYes"></button></div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clock = (sec) => { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); };
+const ISSUES = {
+  clipped: "too loud, it distorted: move back a little",
+  quiet: "very quiet: move closer",
+  noisy: "a lot of background noise",
+  long: "over 11 seconds, so training will skip it",
+};
+
+const S = {
+  info: null, voices: [], v: null, tab: "record", line: 0, last: null,
+  mic: false, recording: false, saving: false, pending: null,
+  log: "", poll: 0, ipoll: 0, filter: "all", queue: null,
+  say: { model: "", voice: "", vc: "", fx: "", voices: [], loading: false },
+};
+
+// Paths are relative to the page, so it also works when another server passes it on under a prefix
+// (as the Parley studio does, at /voice/). A ?token= in the page's address goes along with every request.
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+// The Parley studio shows this page as its Voices page (?embed=1): then it goes by that name.
+const EMBED = new URLSearchParams(location.search).has("embed");
+const u = (path) => path.replace(/^\//, "") + (TOKEN ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN) : "");
+
+async function api(path, opts = {}) {
+  let res;
+  try { res = await fetch(u(path), opts); }
+  catch (e) { throw new Error("Could not reach the server"); }
+  const isJson = (res.headers.get("content-type") || "").includes("json");
+  const data = isJson ? await res.json() : await res.text();
+  if (!res.ok) throw new Error((data && data.error) || data || res.statusText);
+  return data;
+}
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  if (t.matches(":popover-open")) t.hidePopover();
+  t.showPopover();                     // again, so it is above a popup opened meanwhile
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.hidePopover(), 6000);
+}
+const fail = (e) => toast(e.message || String(e));
+
+// Asks in a popup: resolves to true, or with `value` to the edited text; null when it was cancelled
+function ask({ title, text = "", yes, danger = false, value }) {
+  const dlg = $("#askDlg"), go = $("#askYes"), box = $("#askValue");
+  $("#askTitle").textContent = title;
+  $("#askText").textContent = text; $("#askText").hidden = !text;
+  $("#askBox").hidden = value === undefined; box.value = value ?? "";
+  go.textContent = yes; go.className = danger ? "danger solid" : "primary";
+  return new Promise((resolve) => {
+    let answer = null;
+    go.onclick = () => { answer = value === undefined ? true : box.value; dlg.close(); };
+    $("#askNo").onclick = () => dlg.close();
+    dlg.onclose = () => resolve(answer);
+    dlg.showModal();
+    (value === undefined ? $("#askNo") : box).focus();
+  });
+}
+/* Before a training: what is on the GPU, whether there will be room, and what pauses meanwhile.
+   Resolves to true to go on, null otherwise. */
+const gb = (n) => n.toFixed(1) + " GB";
+async function askTrain(name) {
+  const dlg = $("#trainDlg"), go = $("#trainYes"), again = $("#trainAgain");
+  $("#trainTitle").textContent = `Train ${name}?`;
+  async function check() {
+    go.disabled = again.disabled = true;
+    $("#trainBody").innerHTML = `<p class="muted">Checking the GPU…</p>`;
+    try {
+      // The chat models are the brain's business: only inside the studio is it there to ask.
+      const [g, m] = await Promise.all([api("/api/studio/gpu"), EMBED ? api("../api/models").catch(() => null) : null]);
+      const plan = trainPlan(g, m);
+      $("#trainBody").innerHTML = plan.html;
+      go.hidden = !plan.ok;
+    } catch (e) { $("#trainBody").innerHTML = `<p class="bad">${esc(e.message)}</p>`; go.hidden = true; }
+    again.hidden = !go.hidden;           // one or the other
+    go.disabled = again.disabled = false;
+  }
+  return new Promise((resolve) => {
+    let answer = null;
+    go.onclick = () => { answer = true; dlg.close(); };
+    $("#trainNo").onclick = () => dlg.close();
+    again.onclick = check;
+    go.textContent = "Start training"; go.hidden = false; again.hidden = true;
+    dlg.onclose = () => resolve(answer);
+    dlg.showModal();
+    $("#trainNo").focus();
+    check();
+  });
+}
+function trainPlan(g, m) {
+  if (!g.trainer.running) return { ok: false, html: `<p class="bad">The trainer has stopped, so nothing can be trained right now.</p>` };
+  const needs = g.trainer.needs, p = g.gpu, items = (m && m.items) || [], at = m && items.find((i) => i.id === m.current);
+  const chat = items.find((i) => !i.hosted && i.status === "loaded");
+  // A hosted model answers through a training, unless it may run on this very GPU
+  const goesOn = at && at.hosted && !["ollama", "custom"].includes(at.provider);
+  let facts = [], verdict, ok = true;
+  if (!p) {
+    verdict = ["busy", "Can't tell", "This server can't see an NVIDIA GPU. If the trainer can't either, the training stops at once."];
+  } else {
+    // The chat model takes its file size and some working memory, less if part of it runs on the CPU.
+    // How much exactly nobody here knows, so this is the most that can come free.
+    const others = Math.max(0, p.total_gb - p.free_gb - p.speech_gb);
+    const llm = m && !chat ? 0 : Math.min(others, chat && chat.size_gb ? chat.size_gb + 1.5 : others);
+    const sure = p.free_gb + p.speech_gb, most = sure + llm;
+    facts = [["Free now", `${gb(p.free_gb)} of ${gb(p.total_gb)}`],
+      ["Speech models", p.speech_gb ? `will be unloaded, frees ${gb(p.speech_gb)}` : "none loaded"],
+      ["Chat model", chat ? `${chat.id}, will be unloaded` : m ? "none loaded here" : "will be unloaded, if one is loaded"],
+      ["Training needs", `${gb(needs.gpu_gb)}, or ${gb(needs.gpu_full_gb)} for full speed`]];
+    if (sure >= needs.gpu_full_gb) verdict = ["ok", "Enough memory", ""];
+    else if (most >= needs.gpu_gb) verdict = ["ok", "Should fit", `The trainer measures it again once they are unloaded. Below ${gb(needs.gpu_gb)} it stops, and everything comes back.`];
+    else { ok = false; verdict = ["bad", "Not enough memory", `At most ${gb(most)} would be free. Other programs hold about ${gb(others - llm)}: close what you can (a game, an image generator), then check again.`]; }
+  }
+  if (g.hold.held) { ok = false; verdict = ["bad", "The GPU is taken", `${g.hold.reason || "Something else has it"} (${g.hold.by}).`]; }
+  const pauses = [goesOn ? "" : "Chat replies, in every connected app",
+    `New speech${S.info.hosted_voices ? " with the voices on this machine (hosted voices go on)" : ""}; lines spoken before still play`,
+    "Voice conversion and trying out voices"].filter(Boolean);
+  return { ok,
+    html: `<p>Training takes most of the GPU, so the speech models and the chat model are unloaded first. They load again by themselves when it ends, fails or is cancelled.</p>
+      ${facts.length ? `<dl class="kv">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
+      <p class="verdict">${badge(verdict[1], verdict[0])} ${esc(verdict[2])}</p>
+      <h3>Paused until it finishes</h3><ul>${pauses.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      ${goesOn ? `<p class="hint">Chat goes on with ${esc(at.id)}, which isn't on this GPU.</p>` : ""}` };
+}
+// Making voices goes with training, a project of its own (ParleyTrainer): while none runs, the page takes no
+// recordings, and what is there can be heard, compiled and deleted. A recording or an import under way goes on.
+const canTrain = () => !!(S.info.trainer && S.info.trainer.running);
+const takesRecordings = () => canTrain() || importing(S.v) || S.tab === "record";
+const badge = (text, cls) => `<span class="badge${cls ? " " + cls : ""}">${esc(text)}</span>`;
+const takeBadge = (t) => badge(`${t.issues.length ? "!" : "✓"} ${t.duration.toFixed(1)} s`, t.issues.length ? "busy" : "ok");
+
+const when = (iso) => { const d = new Date(iso || ""); return isNaN(d) ? "" : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
+const importing = (v) => !!(v && v.import && ["uploading", "queued", "splitting", "transcribing"].includes(v.import.state));
+const fxOptions = (cur) => `<option value="">None</option>` + (S.info.fx || []).map((f) => `<option value="${esc(f.id)}"${f.id === cur ? " selected" : ""}>${esc(f.label)}</option>`).join("");
+// an imported clip whose recording was deleted is no longer a line
+const shown = (i) => { const ln = S.v.script[i]; return !!ln && (!ln.imported || !!ln.take); };
+function step(i, dir) { for (let k = i + dir; k >= 0 && k < S.v.script.length; k += dir) if (shown(k)) return k; return i; }
+const reload = async () => { S.v = await api("/api/studio/voices/" + S.v.slug); };
+
+/* ---------- navigation ---------- */
+async function route() {
+  stopPoll();
+  const m = location.hash.match(/^#\/v\/([\w-]+)/);
+  const upload = m ? S.pendingImport : null;
+  S.pendingImport = null;
+  try {
+    if (m) {
+      [S.v, S.info] = await Promise.all([api("/api/studio/voices/" + m[1]), api("/api/info")]);
+      S.tab = canTrain() ? "record" : "build"; S.last = null; S.pending = null; S.filter = "all";
+      S.line = nextEmpty(-1);
+      if (S.v.trial) S.tab = "build";
+      if (S.v.training && S.v.training.running) { S.tab = "build"; startPoll(); }
+      if (importing(S.v)) startImportPoll();
+    } else {
+      S.v = null; micOff(); stopQueue();
+      [{ voices: S.voices }, S.info] = await Promise.all([api("/api/studio/voices"), api("/api/info")]);    // a training may have begun or ended
+      if (!S.say.model) { S.say.model = S.info.model; S.say.vc = S.info.vc; loadSayVoices(); }
+    }
+  } catch (e) { fail(e); if (m) { location.hash = "#/"; return; } }
+  render();
+  window.scrollTo(0, 0);
+  if (upload && S.v) {
+    importFiles(upload);             // it shows its progress at once; bring that into view
+    const el = $("#import-status");
+    if (el) el.scrollIntoView({ block: "center" });
+  }
+}
+function nextEmpty(after) {
+  const script = S.v.script;
+  for (let k = 1; k <= script.length; k++) {
+    const i = (after + k) % script.length;
+    if (!script[i].take && !script[i].imported) return i;
+  }
+  return shown(after) ? after : step(script.length, -1);
+}
+
+/* ---------- rendering ---------- */
+function render() { $("#app").innerHTML = S.v ? voiceView() : homeView(); if (S.v) paintMic(); }
+function rerender() {
+  // redraw without losing what the user has open or has typed
+  const open = [...document.querySelectorAll("#app details")].map((d) => d.open);
+  const typed = Object.fromEntries([...document.querySelectorAll("#app textarea[id], #app select[id]")].map((el) => [el.id, el.value]));
+  const y = window.scrollY;
+  render();
+  document.querySelectorAll("#app details").forEach((d, k) => { d.open = !!open[k]; });
+  for (const [id, value] of Object.entries(typed)) { const el = document.getElementById(id); if (el) el.value = value; }
+  window.scrollTo(0, y);
+}
+
+function insecureNote() {
+  if (window.isSecureContext && navigator.mediaDevices) return "";
+  const url = S.info.https_port ? `https://${location.hostname}:${S.info.https_port}/${location.hash}` : "";
+  return `<div class="card notice"><b>The microphone is blocked on this address.</b>
+    <p class="hint" style="margin:6px 0 0">Browsers only allow recording on https pages.
+    ${url ? `Open <a href="${esc(url)}">${esc(url)}</a> instead and accept the certificate warning once.` : "Start the server with its https port enabled."}
+    You can still upload audio files for each line.</p></div>`;
+}
+
+function homeView() {
+  const local = EMBED || ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const phone = canTrain() && S.info.lan_url && local ? `<section class="card"><h2>Record on your phone</h2><div class="qr"><img src="${u("/api/qr.svg")}" alt="QR code for ${esc(S.info.lan_url)}">
+      <p class="hint" style="margin:0">Its microphone is often better. Scan this, or open <a href="${esc(S.info.lan_url)}" target="_blank" rel="noopener">${esc(S.info.lan_url)}</a> on a phone on the same Wi-Fi, and accept the certificate warning once.</p></div></section>` : "";
+  const list = S.voices.map((v) => `<li style="display:contents"><a class="item" href="#/v/${esc(v.slug)}">
+      <h3>${esc(v.name)}</h3><p>${v.recorded} of ${v.lines} lines, ${clock(v.seconds)} recorded</p>
+      <div class="bar"><i style="width:${Math.round(100 * v.recorded / Math.max(1, v.lines))}%"></i></div>
+      <div class="tags" style="margin:0">${v.trained ? badge("trained", "ok") : v.reference ? badge("ready", "ok") : badge(v.recorded ? "recording" : "empty")}${v.training && v.training.running ? badge("training…", "busy") : ""}${importing(v) ? badge("importing…", "busy") : ""}</div></a></li>`).join("")
+    || (!canTrain() ? `<li class="empty"><p>No voices made here yet.</p></li>` : `<li class="empty"><p>No voices yet. Make one by reading a script aloud, or from recordings you already have. A minute gives a quick clone; the whole script (about six minutes) gives the best result.</p><button class="primary" data-act="new">New voice</button></li>`);
+  return `<div class="page-head"><h1>${EMBED ? "Voices" : "Voice Studio"}</h1>${S.voices.length ? badge(S.voices.length) : ""}<span class="grow"></span>
+      <div class="row">${EMBED ? `<a class="btn" href="./${TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""}" target="_blank" rel="noopener">Open on its own</a>` : ""}
+      ${canTrain() ? `<button class="primary" data-act="new">New voice</button>` : ""}</div></div>
+    <p class="page-intro">Voices made from recordings, for any character to speak with. ${canTrain() ? "Record or import, check the takes, compile, and train for a closer match." : "New ones can be made while ParleyTrainer runs."}</p>
+    ${canTrain() ? insecureNote() : ""}${S.info.busy ? `<div class="card notice">${esc(S.info.busy)}</div>` : ""}
+    <ul class="items">${list}</ul>
+    <div class="cols">${sayCard()}${phone}</div>`;
+}
+
+function modelOptions(current) {
+  const opt = (m) => `<option value="${esc(m.id)}"${m.id === current ? " selected" : ""}>${esc(m.label)}</option>`;
+  const local = S.info.models.filter((m) => !m.hosted), hosted = S.info.models.filter((m) => m.hosted);
+  if (!hosted.length) return local.map(opt).join("");
+  return `<optgroup label="On this machine">${local.map(opt).join("")}</optgroup><optgroup label="Hosted (the text leaves this machine)">${hosted.map(opt).join("")}</optgroup>`;
+}
+
+function sayCard() {
+  const s = S.say, model = S.info.models.find((m) => m.id === s.model);
+  const needsVc = model && !model.clones && s.voice.startsWith("clone:");
+  return `<section class="card" id="say"><h2>Try a voice</h2>
+    <p class="hint">Any voice the service has: yours, and the ones built in. ${S.info.device === "cuda" ? "It runs on the GPU." : "It runs on the CPU, so a line takes a few seconds."}</p>
+    <div class="grid"><label>Model <select data-say="model">${modelOptions(s.model)}</select></label>
+    <label>Effect <select data-say="fx">${fxOptions(s.fx)}</select></label></div>
+    ${model && model.hosted ? `<p class="hint">A hosted voice: the text you speak with it is sent to ${esc(model.label.split(" - ")[0])}, under its terms.</p>` : ""}
+    <label>Voice <select data-say="voice" ${s.loading ? "disabled" : ""}>${s.loading ? "<option>Loading the model…</option>" : s.voices.map((v) => `<option${v === s.voice ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+    ${needsVc ? `<label>Voice conversion <select data-say="vc">${S.info.vcs.map((m) => `<option value="${esc(m.id)}"${m.id === s.vc ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></label>
+      <p class="hint">This model has its own voice, so its speech is converted to sound like your sample.</p>` : ""}
+    <label>Text <textarea id="say-text" rows="3">${esc(s.text ?? "Hello! This is what my voice sounds like when the computer does the talking.")}</textarea></label>
+    <button class="primary" data-act="say">Speak</button>
+    <div id="say-out"></div></section>`;
+}
+
+function voiceView() {
+  const v = S.v;
+  return `<div class="page-head"><a class="btn" href="#/" aria-label="Back to all voices">‹ All voices</a><h1>${esc(v.name)}</h1>${badge(v.language)}
+      ${v.trained ? badge("trained", "ok") : v.reference ? badge("ready", "ok") : ""}</div>
+    <div class="tabs main" role="tablist" style="margin-top:10px">
+      ${takesRecordings() ? `<button role="tab" aria-selected="${S.tab === "record"}" data-act="tab" data-tab="record">Record</button>` : ""}
+      <button role="tab" aria-selected="${S.tab === "review"}" data-act="tab" data-tab="review">Review${v.flagged ? ` <span class="warn">(${v.flagged})</span>` : ""}</button>
+      <button role="tab" aria-selected="${S.tab === "build"}" data-act="tab" data-tab="build">Build &amp; try</button>
+    </div>
+    ${S.tab === "record" ? recordTab() : S.tab === "review" ? reviewTab() : buildTab()}`;
+}
+
+function progressCard() {
+  const v = S.v, lim = v.limits;
+  const goal = (label, need) => v.seconds >= need ? `<span class="done">✓ ${label}</span>` : `<span>${label}: ${clock(need - v.seconds)} to go</span>`;
+  return `<div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px"><b>${v.recorded} of ${v.lines} lines</b><span class="muted">${clock(v.seconds)} recorded</span></div>
+    <div class="bar"><i style="width:${Math.round(100 * v.recorded / v.lines)}%"></i></div>
+    <div class="goals">${goal("Quick voice", lim.reference_seconds)}${canTrain() && lim.train_seconds ? goal("Training", lim.train_seconds) : ""}</div></div>`;
+}
+
+function takeLine(i) {
+  const take = S.v.script[i].take;
+  if (!take) return `<div class="take">Not recorded yet</div>`;
+  const notes = take.issues.map((c) => ISSUES[c] || c).join("; ");
+  return `<div class="take">${takeBadge(take)}
+    ${notes ? `<span class="warn">${esc(notes)}</span>` : ""}
+    <span class="grow"></span><button class="sm" data-act="play" data-i="${i}">▶ Play</button>
+    <button class="sm quiet danger" data-act="drop" data-i="${i}">Delete</button></div>`;
+}
+
+function importStatus() {
+  const im = S.v.import;
+  if (!im) return "";
+  const files = im.files || [], many = files.length > 1;
+  const file = im.file ? `“${esc(im.file)}”` : "the recording";
+  const list = files.length && (many || files.some((f) => f.error)) ? `<ul class="imports">${files.map((f) => `<li>${esc(f.file || "a recording")}: ${f.error
+    ? `<span class="warn">${esc(f.error)}</span>` : `${f.added} clip${f.added === 1 ? "" : "s"}${f.skipped ? `, ${f.skipped} left out` : ""}`}</li>`).join("")}</ul>` : "";
+  const stop = `<button class="quiet danger" data-act="stopimport">Stop importing</button>`;
+  if (im.state === "failed") return `<p style="color:var(--rec);margin:10px 0 0">${esc(im.error || "The import failed")}</p>${many ? list : ""}`;
+  if (im.state === "done") return `<p class="hint" style="margin:10px 0 0"><span class="badge ok" style="margin:0">imported</span> ${im.added} clips from ${many ? `${files.length} recordings` : file}${im.skipped ? `, ${im.skipped} left out (no clear speech)` : ""}. ${esc(im.message || "")}
+    ${im.added ? `<button class="quiet" data-act="tab" data-tab="review">Check them in Review ›</button>
+      <button class="quiet" data-act="tab" data-tab="build">Compile the voice ›</button>` : ""}</p>${list}`;
+  const waiting = im.queued ? ` · ${im.queued} more recording${im.queued === 1 ? "" : "s"} waiting` : "";
+  if (im.state === "uploading") return `<div style="margin-top:10px"><div class="bar"><i style="width:3%"></i></div>
+    <p class="hint" style="margin:6px 0 0">${esc(im.message)}</p></div>`;
+  if (im.state === "queued") return `<p class="hint" style="margin:10px 0 0">Waiting for another voice's import to finish${waiting ? ` · ${im.queued} recording${im.queued === 1 ? "" : "s"} queued` : ""}. ${stop}</p>`;
+  return `<div style="margin-top:10px"><div class="bar"><i style="width:${im.total ? Math.round(100 * im.done / im.total) : 3}%"></i></div>
+    <p class="hint" style="margin:6px 0 0">${esc(im.message || (im.total ? `Writing down what is said in ${file}: clip ${Math.min(im.done + 1, im.total)} of ${im.total}` : `Cutting ${file} into sentences…`))}${waiting} ${stop}</p>${list}</div>`;
+}
+
+function recordTab() {
+  const v = S.v, i = S.line, canRecord = window.isSecureContext && navigator.mediaDevices && window.MediaRecorder;
+  const last = S.last != null && S.last !== i && v.script[S.last].take
+    ? `<div class="take" style="justify-content:center">${badge(`✓ Line ${S.last + 1} saved`, "ok")}
+       <button class="sm quiet" data-act="play" data-i="${S.last}">▶ Play</button><button class="sm quiet" data-act="goto" data-i="${S.last}">Redo</button></div>` : "";
+  const center = !canRecord ? "" : S.mic
+    ? `<button class="rec" id="rec" data-act="rec" aria-label="Start or stop recording"></button>`
+    : `<button class="primary" data-act="mic">Turn on microphone</button>`;
+  return `${insecureNote()}<div class="split"><div>
+    <div class="card prompt"><div class="n">Line ${i + 1}${v.script[i].imported ? " · imported clip: read it again to replace it" : ` of ${v.lines}`}</div>
+      <blockquote>${esc(v.script[i].text)}</blockquote>${takeLine(i)}</div>
+    ${S.pending ? `<div class="card error"><b>That take was not saved.</b> <span class="hint">${esc(S.pending.error)}</span>
+      <div class="row" style="margin-top:8px"><button data-act="retry">Try sending again</button><button class="quiet" data-act="forget">Discard</button></div></div>` : ""}
+    <div class="recbar">
+      ${canRecord && S.mic ? `<div class="meter" aria-hidden="true"><i id="level"></i></div>` : ""}
+      <div class="controls">
+        <button data-act="goto" data-i="${step(i, -1)}" ${step(i, -1) === i ? "disabled" : ""}>‹ Back</button>
+        ${center || "<span></span>"}
+        <button data-act="goto" data-i="${step(i, 1)}" ${step(i, 1) === i ? "disabled" : ""}>Skip ›</button>
+      </div>
+      <div class="status" id="status">${S.mic ? "Tap the red button, read the line, tap again" : ""}</div>${last}
+    </div></div><div>
+    ${progressCard()}
+    <div class="card"><h2>Upload audio instead</h2>
+      <div class="row"><button data-act="pickimport">Import recordings</button><button data-act="pick">A file for this line</button></div>
+      <input type="file" id="file" accept="audio/*" hidden>
+      <input type="file" id="import-file" multiple accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.flac,.ogg,.opus" hidden>
+      <p class="hint" style="margin:10px 0 0">Import takes recordings of this voice (voice memos, interviews, talks; pick several at once, each up to 45 minutes), cuts them into sentences and writes down what is said, one file after another. You can add more while it works, and leave the page. One speaker and little background noise work best.</p>
+      <div id="import-status">${importStatus()}</div>
+    </div>
+    <div class="card">
+      <details><summary>All lines</summary><div class="lines">${v.script.map((ln, k) => !shown(k) ? "" :
+        `<button class="${ln.take ? (ln.take.issues.length ? "flag" : "has") : ""}${k === i ? " cur" : ""}" data-act="goto" data-i="${k}" aria-label="Line ${k + 1}${ln.take ? ", recorded" : ""}">${k + 1}</button>`).join("")}</div></details>
+      <p class="hint" style="margin:10px 0 0">Tips: a quiet room, the phone about a hand's width from your mouth, and your normal speaking voice. Misread a line? Just record it again.</p>
+      ${S.info.keep_hours ? `<p class="hint" style="margin:6px 0 0">Recordings are deleted ${S.info.keep_hours} hour${S.info.keep_hours === 1 ? "" : "s"} after you last record, import or train here. The compiled voice and the trained voice stay, so record and train in one sitting.</p>` : ""}
+    </div></div></div>`;
+}
+
+function reviewTab() {
+  const v = S.v, rows = v.script.map((ln, i) => ({ ln, i })).filter((r) => r.ln.take);
+  if (!rows.length) return `<div class="empty"><p style="margin:0">${v.trained || v.reference
+    ? `The recordings behind this voice are no longer here, so there is nothing to review. The voice itself still works${canTrain() ? "; record or import again if you want to change it" : ""}.`
+    : "Nothing recorded yet. Everything you record or import shows up here to listen to, correct or redo."}</p></div>`;
+  const since = canTrain() && (v.trial || v.model || {}).trained || "";
+  const fresh = (t) => since && (t.recorded > since || (t.edited || "") > since);
+  const flagged = rows.filter((r) => r.ln.take.issues.length), changed = rows.filter((r) => fresh(r.ln.take));
+  const list = S.filter === "flag" ? flagged : S.filter === "new" ? changed : rows;
+  const chip = (id, label, n) => `<button class="sm" aria-pressed="${S.filter === id}" data-act="filter" data-f="${id}">${label} ${n}</button>`;
+  return `<div class="card">
+      <div class="row"><b>${rows.length} recording${rows.length === 1 ? "" : "s"}</b><span class="muted">${clock(v.seconds)}</span>
+        ${flagged.length || changed.length ? `<div class="chips">${chip("all", "All", rows.length)}${flagged.length ? chip("flag", "Needs attention", flagged.length) : ""}${changed.length ? chip("new", "New since training", changed.length) : ""}</div>` : ""}
+        <span class="grow"></span><button data-act="playall" id="playall" ${list.length ? "" : "disabled"}>${S.queue ? "■ Stop" : "▶ Play all"}</button></div>
+      <p class="hint" style="margin:10px 0 0">Listen for misread words and noises. The text must match what is said: fix the text${canTrain() ? ", or redo the recording" : ""}.</p>
+    </div>
+    <ul class="takes">${list.map(({ ln, i }) => { const t = ln.take, notes = t.issues.map((c) => ISSUES[c] || c).join("; "); return `<li class="item" id="take-${i}">
+      <div class="n"><span>Line ${i + 1}</span>${takeBadge(t)}
+        ${ln.imported ? badge("imported") : ""}${fresh(t) ? badge("new since training") : ""}${notes ? `<span class="warn">${esc(notes)}</span>` : ""}</div>
+      <p class="txt">${esc(ln.text)}</p>
+      <div class="row"><button class="sm" data-act="play" data-i="${i}">▶ Play</button>${canTrain() ? `<button class="sm" data-act="redo" data-i="${i}">Redo</button>` : ""}
+        <button class="sm" data-act="edit" data-i="${i}">Fix text</button><span class="grow"></span><button class="sm quiet danger" data-act="drop" data-i="${i}">Delete</button></div></li>`; }).join("")}</ul>
+    ${list.length ? "" : `<div class="empty">Nothing in this group.</div>`}`;
+}
+
+function modelLine(m) {
+  return `Trained ${esc(when(m.trained))} on ${m.clips} recordings${m.seconds ? ` (${clock(m.seconds)})` : ""}, ${m.epochs} passes.`;
+}
+
+function buildTab() {
+  const v = S.v, t = v.training, lim = v.limits, running = t && t.running;
+  let train = "";
+  if (running) {
+    train = `<div class="bar" style="margin:6px 0 8px"><i style="width:${Math.round(100 * (t.progress || 0))}%"></i></div>
+      <p class="muted">${esc(trainLine(t))}</p>
+      <button class="danger" data-act="cancel">${t.state === "queued" ? "Cancel" : "Cancel training"}</button>
+      <details style="margin-top:8px"><summary>Log</summary><pre class="log" id="log">${esc(S.log)}</pre></details>`;
+  } else if (canTrain()) {
+    const blocked = v.seconds < lim.train_seconds ? `Training needs ${clock(lim.train_seconds)} of recordings: ${clock(lim.train_seconds - v.seconds)} to go.` : "";
+    const saved = !v.model ? "" : `<p>${badge("saved", "ok")} ${modelLine(v.model)}
+        ${v.model.changed ? `<span class="warn">${v.model.changed} recordings are newer than it. Train again to include them.</span>` : ""}
+        ${!v.recorded ? `<span class="muted">Its recordings were deleted, so it cannot be retrained until you record or import again.</span>` : ""}</p>`;
+    const result = saved + (!t ? "" : t.state === "failed" ? `<p class="bad">Training failed: ${esc(t.error || "unknown error")}</p>
+          <details><summary>Log</summary><pre class="log">${esc(S.log)}</pre></details>`
+      : t.state === "cancelled" ? `<p class="muted">The last training was cancelled.</p>` : "");
+    train = `${result}${blocked ? `<p class="hint">${esc(blocked)}</p>` : `
+      <label>Passes over your recordings <select id="epochs"><option value="6">6, quicker</option><option value="10" selected>10, recommended</option><option value="20">20, thorough</option></select></label>
+      <button class="primary" data-act="train">${v.trained || v.trial ? "Train again" : "Start training"}</button>
+      <p class="hint" style="margin:10px 0 0">Takes several minutes. Checks the GPU's memory first, and tells you what pauses meanwhile.</p>`}`;
+  }
+  const can = [];
+  if (v.reference) can.push(["clone: " + v.slug + ".wav", "Compiled voice"]);
+  if (v.reference && S.info.breeze && S.info.breeze.state === "ready") can.push(["breeze: " + v.slug, "Breeze, from the compiled voice"]);
+  if (v.trained) can.push(["trained: " + v.slug, v.trial ? "Saved trained voice (the earlier one)" : "Trained voice"]);
+  if (v.trial && !running) can.push(["trial: " + v.slug, "New training result (not saved yet)"]);
+  const trial = v.trial && !running ? `<div class="card notice"><h2>New training result</h2>
+      <p>${modelLine(v.trial)} ${v.trial.changed ? `<span class="warn">${v.trial.changed} recordings have changed since.</span>` : ""}</p>
+      <p class="hint">Listen to it under “Try it”. Saving makes it <b>trained: ${esc(v.slug)}</b>${v.trained ? `, replacing the one saved ${esc(when(v.model.saved || v.model.trained))}` : " in every voice list"}.
+        ${canTrain() ? `Not happy? Fix recordings in Review and train again${v.trained ? "; the saved voice stays as it is until you save a new one" : ""}.` : ""}</p>
+      <div class="row"><button class="primary" data-act="keep">Save this voice</button><button class="danger" data-act="discard">Discard</button></div></div>` : "";
+  return `<div class="split"><div>
+    <div class="card"><h2>1. Compile the voice</h2>
+      <p class="hint">Picks your cleanest takes and makes them the sample this voice is cloned from. Ready in a second.</p>
+      ${v.reference ? `<p>${badge("ready", "ok")} Listed as <b>clone: ${esc(v.slug)}.wav</b></p>` : ""}
+      <button class="${v.reference ? "" : "primary"}" data-act="build" ${v.seconds < lim.reference_seconds ? "disabled" : ""}>${v.reference ? "Compile again with the latest takes" : "Compile voice"}</button>
+      ${v.seconds < lim.reference_seconds ? `<p class="hint" style="margin:10px 0 0">Record at least ${lim.reference_seconds} seconds first.</p>` : ""}</div>
+    ${train && `<div class="card"><h2>2. Train it <span class="muted" style="font-weight:400">(optional)</span></h2>
+      <p class="hint">Fine-tunes XTTS on everything you recorded, for a closer match than the quick clone. Listed as <b>trained: ${esc(v.slug)}</b> once you save the result.</p>${train}</div>`}
+    </div><div>
+    ${trial}${progressCard()}${can.length ? `<div class="card"><h2>${train ? 3 : 2}. Try it</h2>
+      <label>Voice <select id="try-voice">${can.reverse().map(([id, label]) => `<option value="${esc(id)}">${label}</option>`).join("")}</select></label>
+      <label>Text <textarea id="try-text" rows="3">Hello! This is what my voice sounds like when the computer does the talking.</textarea></label>
+      <label>Effect <select id="try-fx">${fxOptions("")}</select></label>
+      <button class="primary" data-act="try" ${running || S.info.busy ? "disabled" : ""}>Speak</button><div id="try-out"></div></div>` : ""}
+    <div class="card"><h2>Delete</h2>
+      ${v.recorded && (v.trained || v.reference) ? `<p class="hint">The recordings alone can go: the finished voice keeps working, but can't be made again from them.</p>` : `<p class="hint">Removes this voice with its recordings${v.trained || v.trial ? " and its trained model" : ""}.</p>`}
+      <div class="row">${v.recorded && (v.trained || v.reference) ? `<button class="danger" data-act="wipe" ${running || importing(v) ? "disabled" : ""}>Delete recordings</button>` : ""}
+      <button class="danger" data-act="delete">Delete voice</button></div></div>
+    </div></div>`;
+}
+
+function trainLine(t) {
+  if (t.state === "training" && t.steps) return `Pass ${t.epoch || 1} of ${t.epochs} · step ${t.step || 0} of ${t.steps}` + (t.loss != null ? ` · loss ${t.loss}` : "");
+  return t.message || { queued: "Waiting for the trainer…", starting: "Starting…", waiting: "Freeing the GPU…", preparing: "Getting ready…", exporting: "Saving the trained voice…" }[t.state] || "Working…";
+}
+
+/* ---------- microphone ---------- */
+let stream = null, ctx = null, analyser = null, recorder = null, chunks = [], startedAt = 0, stopTimer = 0, wake = null;
+
+async function micOn() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      // The phone's call-style processing (echo cancelling, noise gates, auto gain) hurts cloning: ask for the raw mic.
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (e) {
+    toast(e.name === "NotAllowedError" ? "Microphone access was refused. Allow it in the browser's site settings and try again." : "No microphone found: " + e.message);
+    return;
+  }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  S.mic = true;
+  keepAwake();
+  render();
+}
+function micOff() {
+  if (recorder && recorder.state !== "inactive") { recorder.onstop = null; recorder.stop(); }
+  clearTimeout(stopTimer);
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  if (ctx) ctx.close().catch(() => {});
+  if (wake) wake.release().catch(() => {});
+  stream = ctx = analyser = recorder = wake = null;
+  S.mic = S.recording = false;
+}
+async function keepAwake() {
+  try { if (navigator.wakeLock && S.mic) wake = await navigator.wakeLock.request("screen"); } catch (e) { /* not essential */ }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+
+function paintMic() {
+  // level meter + timer; looks elements up each frame because render() replaces them
+  if (!S.mic || paintMic.on) return;
+  paintMic.on = true;
+  const buf = new Uint8Array(1024);
+  const frame = () => {
+    if (!S.mic || !analyser) { paintMic.on = false; return; }
+    analyser.getByteTimeDomainData(buf);
+    let peak = 0;
+    for (let k = 0; k < buf.length; k++) peak = Math.max(peak, Math.abs(buf[k] - 128) / 128);
+    const bar = $("#level");
+    if (bar) {
+      const db = 20 * Math.log10(peak || 1e-4);
+      bar.style.width = Math.max(0, Math.min(100, (db + 54) / 54 * 100)) + "%";
+      bar.classList.toggle("hot", peak > 0.97);
+    }
+    if (S.recording) { const s = $("#status"); if (s) s.textContent = "Recording  " + ((performance.now() - startedAt) / 1000).toFixed(1) + " s, tap to stop"; }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function toggleRec() {
+  if (S.saving) return;
+  if (S.recording) { recorder.stop(); return; }
+  if (ctx.state === "suspended") ctx.resume();
+  const type = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t));
+  const line = S.line;
+  chunks = [];
+  recorder = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 192000 });
+  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    clearTimeout(stopTimer);
+    S.recording = false;
+    $("#rec") && $("#rec").classList.remove("on");
+    saveTake(line, new Blob(chunks, { type: recorder.mimeType || type || "audio/webm" }));
+  };
+  recorder.start();
+  startedAt = performance.now();
+  S.recording = true;
+  $("#rec").classList.add("on");
+  stopTimer = setTimeout(() => { if (S.recording) recorder.stop(); }, 20000);
+}
+
+async function saveTake(line, blob) {
+  S.saving = true; S.pending = null;
+  const status = $("#status"); if (status) status.textContent = "Saving…";
+  try {
+    await api(`/api/studio/voices/${S.v.slug}/takes/${line}`, { method: "PUT", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob });
+    S.v = await api("/api/studio/voices/" + S.v.slug);
+    S.last = line;
+    const take = S.v.script[line].take;
+    // a flagged take stays on screen so it can be redone; a clean one moves on
+    if (!take.issues.length && S.line === line) S.line = nextEmpty(line);
+    if (S.v.recorded === S.v.lines) toast("That was the last line. Next: Build & try.");
+  } catch (e) {
+    // the server answered: the take itself was unusable. No answer: keep it for a retry.
+    if (e.message === "Could not reach the server") S.pending = { line, blob, error: e.message };
+    else toast(e.message);
+  }
+  S.saving = false;
+  render();
+}
+
+/* ---------- actions ---------- */
+function play(url, outSel) {
+  // direct URL + play() inside the tap handler: the only way iOS lets a page start audio
+  const a = outSel ? Object.assign(document.createElement("audio"), { controls: true }) : $("#player");
+  if (outSel) { const out = $(outSel); out.innerHTML = '<p class="muted" style="margin:10px 0 0">Generating…</p>'; a.onplaying = () => { out.innerHTML = ""; out.append(a); }; }
+  a.onerror = async () => {
+    let msg = "Could not play that";
+    try { await api(url); } catch (e) { msg = e.message; }
+    if (outSel) $(outSel).innerHTML = `<p style="color:var(--rec);margin:10px 0 0">${esc(msg)}</p>`; else toast(msg);
+  };
+  a.src = u(url);
+  a.play().catch(() => {});
+}
+const ttsUrl = (p) => "/tts?" + new URLSearchParams(Object.fromEntries(Object.entries(p).filter(([, val]) => val)));
+
+async function loadSayVoices() {
+  const s = S.say; s.loading = true; if (!S.v && S.info) render();
+  try {
+    s.voices = (await api("/api/voices?model=" + encodeURIComponent(s.model))).voices;
+    if (!s.voices.includes(s.voice)) s.voice = s.voices.find((n) => n.startsWith("trained:")) || s.voices.find((n) => n.startsWith("clone:")) || s.voices[0] || "";
+  } catch (e) { fail(e); }
+  s.loading = false;
+  if (!S.v) render();
+}
+
+function startPoll() { stopPoll(); S.poll = setInterval(pollTraining, 2000); pollTraining(); }
+function stopPoll() { clearInterval(S.poll); clearInterval(S.ipoll); S.poll = S.ipoll = 0; }
+function startImportPoll() { clearInterval(S.ipoll); S.ipoll = setInterval(pollImport, 2000); }
+async function pollImport() {
+  if (!S.v) return stopPoll();
+  if (S.recording || S.saving) return;  // never redraw under a running take
+  try {
+    const slug = S.v.slug, v = await api("/api/studio/voices/" + slug);
+    if (!S.v || S.v.slug !== slug || S.recording || S.saving) return;
+    S.v = v;
+    if (!importing(v)) {
+      clearInterval(S.ipoll); S.ipoll = 0;
+      if (v.import && v.import.state === "done") toast(v.import.added ? `Imported ${v.import.added} clips${(v.import.files || []).length > 1 ? ` from ${v.import.files.length} recordings` : ""}. Check their text in Review.` : "No usable speech was found.");
+      if (!shown(S.line) || v.script[S.line].take) S.line = nextEmpty(S.line);
+      rerender();
+    } else if (S.tab === "record") { const el = $("#import-status"); if (el) el.innerHTML = importStatus(); }
+    else if (S.tab === "review" && !S.queue) rerender();
+  } catch (e) { /* the next poll catches up */ }
+}
+function paintImport() { const el = $("#import-status"); if (el) el.innerHTML = importStatus(); }
+async function importFiles(files) {
+  const LIMIT = 400 * 1024 * 1024, big = files.filter((f) => f.size > LIMIT);
+  if (big.length) toast(`Left out, over 400 MB (split them first): ${big.map((f) => f.name).join(", ")}`);
+  files = files.filter((f) => f.size && f.size <= LIMIT);
+  if (!files.length) return;
+  const slug = S.v.slug;
+  let sent = 0;
+  for (const [k, file] of files.entries()) {
+    if (S.v && S.v.slug === slug) {
+      const running = importing(S.v) && S.v.import.state !== "uploading";
+      S.v.import = Object.assign({}, S.v.import, running ? {} : { state: "uploading", files: [] },
+        { message: `Uploading ${files.length > 1 ? `${k + 1} of ${files.length}: ` : ""}“${file.name}”…` });
+      paintImport();
+    }
+    try {
+      await api(`/api/studio/voices/${slug}/import?name=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+      sent++;
+    } catch (e) {
+      fail(new Error(`${file.name}: ${e.message}`));
+      if (/training|as many lines/i.test(e.message)) break;   // the rest would be refused too
+    }
+  }
+  if (S.v && S.v.slug === slug) { await reload().catch(() => {}); render(); }
+  if (sent) startImportPoll();
+}
+
+/* ---------- playing recordings one after another ---------- */
+function stopQueue() {
+  if (!S.queue) return;
+  S.queue = null;
+  const a = $("#player"); a.onended = null; a.pause();
+  document.querySelectorAll(".takes li.now").forEach((li) => li.classList.remove("now"));
+  const b = $("#playall"); if (b) b.textContent = "▶ Play all";
+}
+function playQueue() {
+  const a = $("#player");
+  document.querySelectorAll(".takes li.now").forEach((li) => li.classList.remove("now"));
+  if (!S.queue || !S.queue.length) return stopQueue();
+  const i = S.queue.shift(), li = $("#take-" + i);
+  if (li) { li.classList.add("now"); li.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  a.onended = () => setTimeout(playQueue, 350);
+  a.onerror = () => playQueue();
+  a.src = u(`/api/studio/voices/${S.v.slug}/takes/${i}.wav?t=${Date.now()}`);
+  a.play().catch(() => stopQueue());
+}
+async function pollTraining() {
+  if (!S.v) return stopPoll();
+  try {
+    const slug = S.v.slug, r = await api(`/api/studio/voices/${slug}/train`);
+    if (!S.v || S.v.slug !== slug) return;
+    S.log = r.log; S.v.training = r.training;
+    if (!r.training || !r.training.running) {
+      stopPoll();
+      S.v = await api("/api/studio/voices/" + slug);
+      S.info = await api("/api/info");
+      if (S.v.training && S.v.training.state === "done") toast("Training finished. Listen to the new result, then save it.");
+    }
+    if (S.tab === "build") {
+      rerender();
+      const log = $("#log"); if (log) log.scrollTop = log.scrollHeight;
+    }
+  } catch (e) { /* a missed poll is fine; the next one catches up */ }
+}
+
+const ACTIONS = {
+  tab: (el) => { stopQueue(); S.tab = el.dataset.tab; if (S.tab !== "record" && S.recording) recorder.stop(); render(); window.scrollTo(0, 0); },
+  filter: (el) => { stopQueue(); S.filter = el.dataset.f; render(); },
+  playall: () => { if (S.queue) return stopQueue(); S.queue = [...document.querySelectorAll(".takes li")].map((li) => +li.id.slice(5)); $("#playall").textContent = "■ Stop"; playQueue(); },
+  redo: (el) => { stopQueue(); S.line = +el.dataset.i; S.tab = "record"; S.last = null; render(); window.scrollTo(0, 0); },
+  new: () => {
+    const f = $("#new-voice");
+    f.elements.language.innerHTML = S.info.languages.map((l) => `<option${l === S.info.language ? " selected" : ""}>${esc(l)}</option>`).join("");
+    $("#newDlg").showModal();
+    f.elements.name.focus();
+  },
+  edit: async (el) => {
+    const i = +el.dataset.i, text = await ask({ title: `Fix the text of line ${i + 1}`, text: "It must match what is said in the recording.", yes: "Save", value: S.v.script[i].text });
+    if (text == null || text.trim() === S.v.script[i].text) return;
+    await post(`/api/studio/voices/${S.v.slug}/takes/${i}/text`, { text });
+    await reload(); rerender();
+  },
+  pickimport: () => $("#import-file").click(),
+  stopimport: async () => {
+    if (!await ask({ title: "Stop importing?", text: "Clips already added stay. The recordings still waiting are dropped.", yes: "Stop importing", danger: true })) return;
+    S.v = await api(`/api/studio/voices/${S.v.slug}/import`, { method: "DELETE" }); rerender();
+  },
+  keep: async () => { S.v = await post(`/api/studio/voices/${S.v.slug}/trial`); rerender(); toast(`Saved. It is now listed as "trained: ${S.v.slug}".`); },
+  discard: async () => { if (await ask({ title: "Discard this training result?", text: "It can't be brought back. The recordings stay.", yes: "Discard", danger: true })) { S.v = await api(`/api/studio/voices/${S.v.slug}/trial`, { method: "DELETE" }); rerender(); } },
+  wipe: async () => {
+    if (!await ask({ title: `Delete all ${S.v.recorded} recordings of ${S.v.name}?`, text: "The finished voice keeps working, but it can't be made again from these recordings.", yes: "Delete recordings", danger: true })) return;
+    S.v = await api(`/api/studio/voices/${S.v.slug}/takes`, { method: "DELETE" }); S.line = nextEmpty(-1); render();
+  },
+  mic: () => micOn(),
+  rec: () => toggleRec(),
+  goto: (el) => { if (S.recording) return; S.line = +el.dataset.i; render(); },
+  play: (el) => { stopQueue(); play(`/api/studio/voices/${S.v.slug}/takes/${el.dataset.i}.wav?t=${Date.now()}`); },
+  drop: async (el) => {
+    stopQueue();
+    if (!await ask({ title: `Delete the recording of line ${+el.dataset.i + 1}?`, text: "This can't be undone.", yes: "Delete", danger: true })) return;
+    await api(`/api/studio/voices/${S.v.slug}/takes/${el.dataset.i}`, { method: "DELETE" }); await reload();
+    if (!shown(S.line)) S.line = nextEmpty(S.line);
+    rerender();
+  },
+  pick: () => $("#file").click(),
+  retry: () => saveTake(S.pending.line, S.pending.blob),
+  forget: () => { S.pending = null; render(); },
+  build: async () => { const r = await post(`/api/studio/voices/${S.v.slug}/build`); S.v = await api("/api/studio/voices/" + S.v.slug); render(); toast(`Compiled from ${r.takes} takes. It is now listed as "${r.voice}".`); },
+  train: async () => { micOff(); if (!await askTrain(S.v.name)) return; await post(`/api/studio/voices/${S.v.slug}/train`, { epochs: +$("#epochs").value }); S.log = ""; S.v = await api("/api/studio/voices/" + S.v.slug); render(); startPoll(); },
+  cancel: async () => { if (await ask({ title: "Stop the training?", text: "Progress so far is discarded.", yes: "Stop training", danger: true })) { await api(`/api/studio/voices/${S.v.slug}/train`, { method: "DELETE" }); pollTraining(); } },
+  try: () => play(ttsUrl({ text: $("#try-text").value.trim(), voice: $("#try-voice").value, model: "xtts", language: S.v.language, fx: $("#try-fx").value }), "#try-out"),
+  say: () => { const s = S.say; s.text = $("#say-text").value; play(ttsUrl({ text: s.text.trim(), voice: s.voice, model: s.model, vc: s.vc, fx: s.fx }), "#say-out"); },
+  delete: async () => { if (await ask({ title: `Delete ${S.v.name}?`, text: `The voice goes with all its recordings${S.v.trained || S.v.trial ? " and its trained model" : ""}. This can't be undone.`, yes: "Delete", danger: true })) { await api("/api/studio/voices/" + S.v.slug, { method: "DELETE" }); location.hash = "#/"; } },
+};
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  Promise.resolve().then(() => ACTIONS[el.dataset.act](el)).catch(fail);
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.id === "file" && el.files[0]) { saveTake(S.line, el.files[0]); return; }
+  if (el.id === "import-file" && el.files.length) { const list = [...el.files]; el.value = ""; importFiles(list); return; }
+  if (el.name === "source") {
+    const up = el.value === "import";
+    $("#new-file").hidden = !up;
+    $("#new-go").textContent = up ? "Create and upload" : "Create and record";
+    return;
+  }
+  const key = el.dataset && el.dataset.say;
+  if (!key) return;
+  S.say.text = $("#say-text").value;
+  S.say[key] = el.value;
+  if (key === "model") loadSayVoices(); else render();
+});
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "new-voice") return;
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const files = f.get("source") === "import" ? f.getAll("file").filter((x) => x && x.size) : null;
+  if (files && !files.length) return toast("Pick the recordings to upload first.");
+  try {
+    const v = await post("/api/studio/voices", { name: f.get("name"), language: f.get("language"), script: f.get("script") });
+    $("#newDlg").close(); e.target.reset();
+    $("#new-file").hidden = true; $("#new-go").textContent = "Create and record";
+    S.pendingImport = files;         // route() starts the upload once the voice's page is open
+    location.hash = "#/v/" + v.slug;
+  } catch (err) { fail(err); }
+});
+document.addEventListener("keydown", (e) => {
+  // space bar = record button on a desktop
+  if (e.code !== "Space" || !S.v || S.tab !== "record" || !S.mic) return;
+  if (/^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY|A)$/.test(e.target.tagName)) return;
+  e.preventDefault(); toggleRec();
+});
+$("#new-cancel").onclick = () => $("#newDlg").close();
+window.addEventListener("hashchange", route);
+setInterval(async () => {                   // a trainer may start or stop while the page is open
+  if (!S.info || S.recording) return;
+  const could = canTrain(), slug = S.v && S.v.slug;
+  try { S.info = await api("/api/info"); } catch (e) { return; }
+  if (canTrain() === could || S.recording || (S.v && S.v.slug) !== slug) return;
+  if (S.v) await reload().catch(() => {});
+  rerender();
+}, 10000);
+
+(async () => {
+  try { S.info = await api("/api/info"); await route(); }
+  catch (e) { $("#app").innerHTML = `<div class="card error"><b>The voice service could not be reached.</b><p class="hint" style="margin:6px 0 0">${esc(e.message)}</p></div>`; }
+})();
+</script>
+</body>
+</html>

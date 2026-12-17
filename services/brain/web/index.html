@@ -1,0 +1,2634 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<title>Parley Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3h12v8H7l-3 3v-3H2z' fill='%232b59c3'/%3E%3C/svg%3E">
+<style>
+/* shared:begin
+   The look both pages have in common. This block is the same, letter for letter, in
+   services/brain/web/index.html and services/voice/server/web/index.html: each service ships its own
+   page, so there is no file to share. tests/test_web_pages.py compares the two. */
+:root {
+  --bg: #f5f4f0; --card: #ffffff; --ink: #1d1c1a; --muted: #67645c; --line: #dedbd3;
+  --accent: #2b59c3; --accent-ink: #ffffff; --rec: #c9352b; --ok: #1f7544; --warn: #955700;
+  --soft: #eceae4; --raised: #ffffff;
+  --ctl: 38px; --ctl-sm: 32px; --r: 8px; --r-lg: 12px; --gap: 16px; --text: 15px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131312; --card: #1e1e1c; --ink: #edebe6; --muted: #a19d93; --line: #34332f;
+    --accent: #86a8ff; --accent-ink: #10131c; --rec: #ff7268; --ok: #5fcf8c; --warn: #f0b24a;
+    --soft: #2a2927; --raised: #45433e;
+  }
+}
+/* Fingers get bigger controls, and 16px text: with less, iOS zooms into a focused field. */
+@media (pointer: coarse) { :root { --ctl: 46px; --ctl-sm: 42px; --text: 16px; } }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }      /* or the display of a button or label below would win */
+html { -webkit-text-size-adjust: 100%; font-size: var(--text); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1 { font-size: 1.45rem; line-height: 1.25; margin: 0; }
+h2 { font-size: 1.07rem; margin: 0 0 10px; }
+h3 { font-size: .95rem; margin: 18px 0 6px; }
+p { margin: 0 0 10px; }
+a { color: var(--accent); }
+hr { border: 0; border-top: 1px solid var(--line); margin: var(--gap) 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+.muted, .hint { color: var(--muted); }
+.hint { font-size: .9rem; }
+.warn { color: var(--warn); }
+.bad { color: var(--rec); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* page: one centred column with a header (title, then its actions on the right) */
+.page { max-width: 1160px; margin: 0 auto; padding: 20px 24px calc(32px + env(safe-area-inset-bottom)); }
+.page-head { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-height: var(--ctl); margin: 0 0 6px; }
+.page-head h1 { overflow-wrap: anywhere; }
+.page-intro { max-width: 72ch; margin: 0 0 var(--gap); color: var(--muted); }
+.grow { flex: 1; min-width: 0; }
+@media (max-width: 720px) { .page { padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); } }
+
+/* card */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--gap); margin: 0 0 var(--gap); }
+.card > :last-child { margin-bottom: 0; }
+.card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+.card-head h2 { margin: 0; }
+.card.notice { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.card.error { border-color: color-mix(in srgb, var(--rec) 50%, var(--line)); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 340px)), 1fr)); gap: var(--gap); align-items: start; margin: 0 0 var(--gap); }
+.cols > * { margin: 0; min-width: 0; }
+@media (min-width: 1100px) { .cols > .double { grid-column: span 2; } }
+
+/* buttons: plain, primary (one per place), quiet; danger for what deletes; sm in rows and bars */
+button, .btn, select, input, textarea { font: inherit; color: inherit; }
+button, .btn {
+  min-height: var(--ctl); padding: 0 14px; border-radius: var(--r); border: 1px solid var(--line);
+  background: var(--card); cursor: pointer; touch-action: manipulation; text-decoration: none; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 1rem; font-weight: 500;
+}
+button:hover:not(:disabled), .btn:hover { border-color: color-mix(in srgb, var(--ink) 32%, var(--line)); }
+button:disabled { opacity: .5; cursor: default; }
+button.sm, .btn.sm { min-height: var(--ctl-sm); padding: 0 11px; font-size: .92rem; }
+button.icon, .btn.icon { width: var(--ctl); padding: 0; flex: none; }
+button.icon.sm { width: var(--ctl-sm); }
+button.primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+button[aria-expanded=true]:not(.icon) { background: var(--soft); }
+button.quiet, .btn.quiet { border-color: transparent; background: none; color: var(--accent); }
+button.quiet:hover:not(:disabled), .btn.quiet:hover { border-color: transparent; background: var(--soft); }
+button.danger { color: var(--rec); }
+button.danger.solid { background: var(--rec); color: var(--card); border-color: transparent; font-weight: 600; }
+button.primary:hover:not(:disabled), .btn.primary:hover, button.danger.solid:hover:not(:disabled) { border-color: transparent; filter: brightness(1.08); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* fields: a label with its control inside; .grid sets them side by side */
+label { display: block; margin: 0 0 14px; font-weight: 600; font-size: .9rem; }
+input:not([type=checkbox], [type=radio], [type=file]), select, textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 0 10px; height: var(--ctl);
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); font-weight: 400; font-size: 1rem;
+}
+textarea { height: auto; min-height: 76px; padding: 8px 10px; resize: vertical; line-height: 1.45; }
+select { text-overflow: ellipsis; }
+input:disabled, select:disabled, textarea:disabled { opacity: .6; }
+::placeholder { color: var(--muted); opacity: .85; }
+input[type=checkbox], input[type=radio] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
+input[type=file] { display: block; width: 100%; margin-top: 4px; font-weight: 400; color: var(--muted); }
+input[type=file]::file-selector-button {
+  font: inherit; font-weight: 500; color: var(--ink); min-height: var(--ctl); padding: 0 14px; margin-right: 10px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--card);
+}
+label + .hint { margin-top: -8px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 200px)), 1fr)); gap: 12px; margin: 0 0 14px; }
+.grid > * { margin: 0; min-width: 0; }
+.switch { display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; min-height: var(--ctl-sm); }
+
+/* badges: ok, busy, bad, or plain */
+.badge {
+  display: inline-flex; align-items: center; font-size: .8rem; font-weight: 500; line-height: 1.5; padding: 0 8px; border-radius: 99px;
+  background: var(--soft); color: var(--muted); white-space: nowrap;
+}
+.badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, var(--card)); }
+.badge.busy { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--card)); }
+.badge.bad { color: var(--rec); background: color-mix(in srgb, var(--rec) 12%, var(--card)); }
+
+/* items: the cards of a library page (characters, scenarios, voices), actions at the bottom */
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--gap); list-style: none; margin: 0 0 var(--gap); padding: 0; }
+.item { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px var(--gap) 12px; min-width: 0; color: inherit; text-decoration: none; }
+.item h3 { margin: 0 0 4px; font-size: 1.07rem; overflow-wrap: anywhere; }
+.item p { margin: 0 0 8px; color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 12px; }
+.item .row { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); gap: 6px; }
+a.item:hover { border-color: var(--accent); }
+.empty { grid-column: 1 / -1; padding: 36px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--r-lg); }
+
+/* tabs */
+.tabs { display: flex; gap: 2px; background: var(--soft); border-radius: 10px; padding: 3px; margin: 0 0 var(--gap); }
+.tabs button { flex: 1; border: 0; background: none; min-height: var(--ctl-sm); padding: 0 8px; border-radius: 7px; font-size: .95rem; }
+.tabs button[aria-selected=true] { background: var(--raised); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+
+/* facts, progress, logs */
+dl.kv { display: grid; grid-template-columns: minmax(6.5em, max-content) minmax(0, 1fr); gap: 5px 14px; margin: 0; font-size: .93rem; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+.bar { height: 8px; background: var(--soft); border-radius: 99px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s; }
+pre.log { font-size: .8rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; margin: 10px 0 0; }
+audio { width: 100%; margin-top: 10px; }
+details > summary { cursor: pointer; padding: 6px 0; color: var(--accent); }
+
+/* popups */
+dialog.dlg { border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); background: var(--card); color: var(--ink); box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+dialog.dlg.small { width: min(480px, calc(100vw - 24px)); }
+dialog.dlg::backdrop { background: rgba(0,0,0,.5); }
+dialog.dlg form { display: flex; flex-direction: column; max-height: calc(100dvh - 26px); margin: 0; }
+.dlg .head { padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
+.dlg .head h2 { margin: 0; font-size: 1.15rem; }
+.dlg .head .hint { margin: 4px 0 0; }
+.dlg .body { padding: 16px 20px; overflow: auto; }
+.dlg .body > :last-child { margin-bottom: 0; }
+.dlg .body > h3:first-child { margin-top: 0; }
+.dlg .foot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.dlg .foot .note { flex: 1; min-width: 0; }
+.dlg .foot .note:empty { display: none; }
+@media (max-width: 720px) { .dlg .head, .dlg .body, .dlg .foot { padding-left: 14px; padding-right: 14px; } }
+
+#toast {
+  position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 16px; right: 16px; width: fit-content; max-width: min(560px, calc(100% - 32px)); margin: 0 auto; z-index: 9;
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.28); display: none;
+  bottom: auto; height: auto; border: 0;
+}
+#toast:popover-open { display: block; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+/* shared:end */
+
+/* the frame: the sidebar, and one page at a time beside it. Pages scroll on their own, so the chat can
+   fill the window with its message box always in reach. */
+html, body { height: 100%; }
+body { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.view { flex: 1; min-height: 0; overflow-y: auto; }
+.ico { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.banner { border-bottom: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--card)); color: var(--warn); padding: 8px 24px; margin: 0; font-size: .92rem; }
+
+.side { width: 218px; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); background: var(--card); border-right: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 9px; padding: 0 0 6px 10px; font-size: 1.1rem; font-weight: 700; }
+.brand .mark { width: 20px; height: 20px; flex: none; fill: var(--accent); }
+.brand b { flex: 1; }
+.side button.icon { border-color: transparent; background: none; color: var(--muted); }
+.side button.icon:hover { background: var(--soft); }
+.side nav h2 { margin: 16px 10px 4px; font-size: .8rem; font-weight: 600; color: var(--muted); }
+.side nav a { display: flex; align-items: center; gap: 10px; min-height: var(--ctl); padding: 0 10px; margin: 1px 0; border-radius: var(--r); color: var(--ink); text-decoration: none; }
+.side nav a .ico { color: var(--muted); }
+.side nav a:hover { background: var(--soft); }
+.side nav a[aria-current=page] { background: color-mix(in srgb, var(--accent) 13%, var(--card)); color: var(--accent); font-weight: 600; }
+.side nav a[aria-current=page] .ico { color: inherit; }
+.side-foot { margin-top: auto; padding-top: 16px; }
+.side-foot label { margin: 0 2px 8px; font-size: .8rem; color: var(--muted); }
+.side-foot select { color: var(--ink); background: var(--bg); padding: 0 6px; font-size: .92rem; min-height: var(--ctl-sm); height: var(--ctl-sm); }
+.stat { display: flex; align-items: center; gap: 9px; padding: 3px 10px; border-radius: 6px; font-size: .85rem; color: var(--muted); text-decoration: none; }
+.stat:hover { background: var(--soft); }
+.stat b { margin-left: auto; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.ok > .dot { background: var(--ok); } .busy > .dot { background: var(--warn); } .bad > .dot { background: var(--rec); }
+.stat.busy b { color: var(--warn); } .stat.bad b { color: var(--rec); }
+.topbar { display: none; }
+#railModel { display: none; }
+.scrim { display: none; }
+
+/* folded to icons: the names stay for screen readers, and as tooltips */
+@media (min-width: 721px) {
+  .rail .side { width: 60px; align-items: center; }
+  .rail .brand { padding: 0 0 6px; }
+  .rail .brand .mark, .rail .brand b, .rail .side-foot label { display: none; }
+  .rail .side nav h2 { height: 1px; margin: 10px 6px; overflow: hidden; background: var(--line); color: transparent; }
+  .rail .side nav a { width: 40px; margin: 1px auto; justify-content: center; padding: 0; }
+  .rail .side nav a span, .rail .stat span, .rail .stat b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rail .stat { justify-content: center; width: 40px; padding: 6px 0; }
+  .rail #railModel { display: inline-flex; }
+}
+/* a phone: the sidebar slides in from a bar at the top */
+@media (max-width: 720px) {
+  body { grid-template-columns: minmax(0, 1fr); }
+  .topbar { display: flex; align-items: center; gap: 6px; padding: calc(4px + env(safe-area-inset-top)) 12px 4px 6px; background: var(--card); border-bottom: 1px solid var(--line); font-weight: 700; }
+  .topbar button { border-color: transparent; background: none; }
+  .topbar .stat { margin-left: auto; font-weight: 400; }
+  .topbar .stat b { margin: 0; }
+  .side { position: fixed; inset: 0 auto 0 0; z-index: 7; width: min(290px, 84vw); padding-top: calc(12px + env(safe-area-inset-top)); visibility: hidden; transform: translateX(-100%); transition: transform .18s, visibility .18s; }
+  .nav-open .side { visibility: visible; transform: none; box-shadow: 0 0 40px rgba(0,0,0,.4); }
+  .nav-open .scrim { display: block; position: fixed; inset: 0; z-index: 6; background: rgba(0,0,0,.45); }
+  .banner { padding: 8px 16px; }
+  #railBtn { display: none; }
+}
+
+/* chat: the conversation, and a panel beside it (over it on a narrow window) */
+.chat { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; position: relative; }
+.talk { display: flex; flex-direction: column; min-height: 0; padding: 20px 24px calc(16px + env(safe-area-inset-bottom)); }
+.setup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px 12px; align-items: end; margin: 4px 0 6px; }
+.setup label { margin: 0; }
+#scenInfo { margin: 0 0 12px; }
+#chatChange { display: none; }
+.convo { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; overflow: hidden; }
+/* how the character feels about whoever is talking to them: a face, the words, a bar to the left or right of the middle, the reason */
+.mood {
+  --tone: var(--muted); flex: none; width: 100%; min-height: 40px; justify-content: flex-start; gap: 10px; padding: 6px var(--gap);
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-weight: 400; text-align: left;
+}
+.mood.ok { --tone: var(--ok); } .mood.busy { --tone: var(--warn); } .mood.bad { --tone: var(--rec); color: inherit; }
+.mood .ico { color: var(--tone); width: 24px; height: 24px; }
+.mood .scale { flex: none; position: relative; width: 96px; height: 6px; border-radius: 3px; background: var(--line); }
+.mood .scale::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
+.mood .scale i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--tone); transition: left .5s, right .5s; }
+.mood .why { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.transcript { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: var(--gap); }
+.transcript .empty { margin: auto; border: 0; }
+.msg { max-width: min(86%, 72ch); padding: 9px 13px; border-radius: 14px; overflow-wrap: anywhere; }
+.msg .who { font-size: .8rem; color: var(--muted); margin-bottom: 2px; display: flex; gap: 8px; flex-wrap: wrap; }
+.msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; }
+.msg.user .who { color: color-mix(in srgb, var(--accent-ink) 75%, transparent); }
+.msg.char { align-self: flex-start; background: var(--soft); border-bottom-left-radius: 4px; }
+.msg.line { align-self: center; max-width: 92%; background: none; font-size: .9rem; color: var(--muted); font-style: italic; padding: 2px 8px; }
+.msg.char.narration { align-self: center; background: none; border: 1px dashed var(--line); font-style: italic; }
+.msg.cancelled .body { opacity: .65; }
+.msg .badge { background: var(--card); font-size: .75rem; margin-right: 4px; }
+.msg .chunk { border-bottom: 1px dotted color-mix(in srgb, var(--muted) 60%, transparent); }
+.msg .chunk + .chunk { margin-left: .25em; }
+.msg .unheard { text-decoration: line-through; opacity: .6; }
+.msg .chunk.playing { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 4px; }
+.msg .chunk.voiced::after { content: "♪"; font-size: .75em; color: var(--muted); margin-left: 2px; vertical-align: 2px; }
+.msg .cursor::after { content: "▍"; animation: blink 1s steps(1) infinite; color: var(--muted); }
+@keyframes blink { 50% { opacity: 0; } }
+.composer { border-top: 1px solid var(--line); padding: 12px var(--gap); }
+.say { display: flex; gap: 8px; }
+.say input#sayText { flex: 1; min-width: 0; margin: 0; }
+#micBtn { touch-action: none; user-select: none; -webkit-user-select: none; min-width: 8.2em; }
+#micBtn.rec { background: var(--rec); color: var(--card); border-color: transparent; }
+#micBtn.rec.hears { box-shadow: 0 0 0 3px color-mix(in srgb, var(--rec) 35%, transparent); }
+.tools { margin-top: 8px; gap: 6px; }
+.tools .switch { margin-left: auto; }
+.timing { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.timing:not(:empty) { margin-top: 6px; }
+kbd { font: .8rem ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+.panel { display: none; min-height: 0; overflow-y: auto; padding: 20px 18px calc(16px + env(safe-area-inset-bottom)); background: var(--card); border-left: 1px solid var(--line); }
+.panel h2 { font-size: 1.07rem; }
+.panel section + section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.panel .grid { --min: 130px; }
+.panel .grid.three { --min: 84px; }
+.panel pre.log { max-height: none; }
+.chat.open .panel { display: block; }
+@media (min-width: 1100px) { .chat.open { grid-template-columns: minmax(0, 1fr) 350px; } #panelClose { display: none; } }
+@media (max-width: 1099px) { .chat.open .panel { position: absolute; inset: 0 0 0 auto; width: min(390px, 100%); z-index: 3; box-shadow: 0 0 40px rgba(0,0,0,.28); } }
+.pick { display: flex; gap: 6px; align-items: flex-end; }
+.pick label { flex: 1; min-width: 0; margin: 0; }
+.menu { position: relative; }
+.menu > summary { list-style: none; color: inherit; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 4; min-width: 190px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+.menu > div > * { display: flex; width: 100%; justify-content: flex-start; border-color: transparent; margin: 0; font-weight: 400; }
+.menu > div > :hover:not(:disabled) { background: var(--soft); border-color: transparent; }
+@media (max-width: 900px) { .setup { grid-template-columns: repeat(2, minmax(0, 1fr)); } .setup label:first-child { grid-column: auto; } }
+@media (max-width: 720px) {
+  .talk { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .talk .page-head { margin: 0; }
+  .composer { padding: 10px 12px; }
+  .mood { padding: 6px 12px; } .mood .why, .mood .who { display: none; }       /* the messages say who it is */
+  #moodText { flex: 1; } #moodText::first-letter { text-transform: uppercase; }
+  .transcript { padding: 12px; }
+  /* once a chat is open its setup folds away; "Change chat" brings it back */
+  .chat.on #chatChange { display: inline-flex; }
+  .chat.on:not(.setup-open) .setup, .chat.on:not(.setup-open) #scenInfo { display: none; }
+  .say { flex-wrap: wrap; }
+  #micBtn { flex: 1 0 100%; }
+  .timing { display: none; }                       /* it is in each reply's header too */
+  .tools { flex-wrap: nowrap; overflow-x: auto; margin-right: -12px; padding-right: 12px; scrollbar-width: none; }
+  .tools > * { flex: none; }
+  .tools .switch { order: -1; margin: 0 4px 0 0; }
+}
+
+#view-voices { display: flex; flex-direction: column; overflow: hidden; }
+#voicesDown { width: 100%; }
+.frame { flex: 1; display: block; width: 100%; border: 0; background: var(--bg); }
+
+.find { max-width: 420px; margin: 0 0 var(--gap); }
+.find input { margin: 0 !important; background: var(--card) !important; }
+.table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+.table th { text-align: left; font-size: .85rem; font-weight: 600; color: var(--muted); padding: 0 12px 6px 0; }
+.table td { border-top: 1px solid var(--line); padding: 8px 12px 8px 0; vertical-align: top; overflow-wrap: anywhere; }
+.table tr > :last-child { padding-right: 0; }
+@media (max-width: 720px) {
+  .table thead { display: none; }
+  .table tr { display: block; border-top: 1px solid var(--line); padding: 8px 0; }
+  .table td { display: block; border: 0; padding: 1px 0; }
+}
+.lore { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px; margin: 0 0 12px; }
+.lore .row { align-items: flex-end; margin: 0 0 10px; }
+.lore .row label { flex: 1; min-width: 0; margin: 0; }
+.lore > label { margin: 0; }
+.count { float: right; font-weight: 400; color: var(--muted); font-size: .82rem; }
+
+/* Settings: the quality levels, then every setting in groups */
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; margin: 0 0 12px; }
+.level { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-content: start; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; font-size: 1rem; }
+.level .hint { grid-column: 2; font-weight: 400; }
+.level:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.sets > summary { display: flex; align-items: center; gap: 8px; padding: 0; color: var(--ink); font-weight: 600; min-height: var(--ctl-sm); }
+.sets > summary::before { content: "›"; width: 1em; text-align: center; color: var(--muted); transition: transform .12s; }
+.sets[open] > summary::before { transform: rotate(90deg); }
+.set { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(150px, 2fr); gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.sets > summary + .hint { margin: 0 0 10px; }
+.set label { margin: 0; }
+.set .hint { font-weight: 400; margin: 0; }
+.set code { font-size: .78rem; color: var(--muted); }
+.set input, .set select { margin: 0 !important; }
+.set .row { justify-content: flex-end; gap: 6px; }
+.set.edited { margin-left: -12px; padding-left: 9px; border-left: 3px solid var(--accent); }
+#view-settings .page > .page-head { position: sticky; top: 0; z-index: 2; padding: 10px 0; margin: -10px 0 0; background: var(--bg); }
+@media (max-width: 720px) { .set { grid-template-columns: minmax(0, 1fr); } .set .row { justify-content: flex-start; } }
+
+/* API: the endpoints, and the request being made beside them */
+.api { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.api > * { min-width: 0; }
+.api .try { position: sticky; top: 0; max-height: calc(100dvh - 40px); overflow: auto; }
+.api .try > :last-child { margin: 0; }
+#apExample h3 { margin: 12px 0 0; }
+#apExample pre.log { margin-top: 4px; max-height: 230px; }
+#apExample #apExReq { max-height: 160px; }
+@media (max-width: 1000px) { .api { grid-template-columns: minmax(0, 1fr); } .api .try { position: static; max-height: none; order: -1; } }
+.ep { display: grid; grid-template-columns: 4.4em minmax(0, 1fr); gap: 0 8px; align-items: baseline; width: 100%; min-height: 0; padding: 8px 10px; margin: 0; text-align: left; white-space: normal; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; font-weight: 400; }
+.ep .hint { grid-column: 2; }
+button.ep:hover:not(:disabled), .ep[aria-pressed=true] { background: var(--soft); }
+.method { font: 600 .78rem ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+.method.GET { color: var(--ok); } .method.POST, .method.PUT, .method.PATCH { color: var(--accent); } .method.DELETE { color: var(--rec); }
+#apOut img { max-width: 100%; margin-top: 10px; }
+#apOut pre.log { max-height: 60vh; }
+</style>
+</head>
+<body>
+<!-- icons: 24 x 24, drawn with the text's colour -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></symbol>
+  <symbol id="i-characters" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.6-3.7 3-5.5 6.2-5.5s5.6 1.8 6.2 5.5M15.6 4.9a3.4 3.4 0 0 1 0 6.2M17.8 14.4c1.9.8 3 2.5 3.4 5.1"/></symbol>
+  <symbol id="i-scenarios" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9.5 13h6M9.5 17h6"/></symbol>
+  <symbol id="i-voices" viewBox="0 0 24 24"><path d="M3.5 10v4M7.8 7v10M12 3.5v17M16.2 8v8M20.5 10.5v3"/></symbol>
+  <symbol id="i-tools" viewBox="0 0 24 24"><path d="M4 8h8M18 8h2M4 16h2M12 16h8"/><circle cx="15" cy="8" r="2.6"/><circle cx="9" cy="16" r="2.6"/></symbol>
+  <symbol id="i-status" viewBox="0 0 24 24"><path d="M2.5 12.5h4.3L10 5l4 14 3-6.5h4.5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.6"/><path d="M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8M5.4 5.4l1.9 1.9M16.7 16.7l1.9 1.9M18.6 5.4l-1.9 1.9M7.3 16.7l-1.9 1.9"/></symbol>
+  <symbol id="i-api" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-side" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9.5 5v14"/></symbol>
+  <symbol id="i-model" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.3M20 4.5v4.8h-4.8"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
+<aside class="side" id="side" aria-label="Parley">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 2h14v10H7l-4 3v-3H1z"/></svg><b>Parley</b>
+    <button type="button" class="icon sm" id="railBtn" aria-controls="side"><svg class="ico" aria-hidden="true"><use href="#i-side"/></svg></button>
+  </div>
+  <nav aria-label="Pages">
+    <a href="#chat" data-view="chat" title="Chat"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span>Chat</span></a>
+    <h2>Library</h2>
+    <a href="#characters" data-view="characters" title="Characters"><svg class="ico" aria-hidden="true"><use href="#i-characters"/></svg><span>Characters</span></a>
+    <a href="#scenarios" data-view="scenarios" title="Scenarios"><svg class="ico" aria-hidden="true"><use href="#i-scenarios"/></svg><span>Scenarios</span></a>
+    <a href="#voices" data-view="voices" title="Voices" data-trainer hidden><svg class="ico" aria-hidden="true"><use href="#i-voices"/></svg><span>Voices</span></a>
+    <h2>Tools</h2>
+    <a href="#tools" data-view="tools" title="Speech tools"><svg class="ico" aria-hidden="true"><use href="#i-tools"/></svg><span>Speech tools</span></a>
+    <a href="#status" data-view="status" title="Status"><svg class="ico" aria-hidden="true"><use href="#i-status"/></svg><span>Status</span></a>
+    <a href="#settings" data-view="settings" title="Settings"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></a>
+    <a href="#api" data-view="api" title="API"><svg class="ico" aria-hidden="true"><use href="#i-api"/></svg><span>API</span></a>
+  </nav>
+  <div class="side-foot">
+    <label>Model, for every client
+      <select id="modelSel" disabled><option>…</option></select></label>
+    <button type="button" class="icon" id="railModel" title="Pick the model" aria-label="Pick the model"><svg class="ico" aria-hidden="true"><use href="#i-model"/></svg></button>
+    <a href="#status" class="stat" id="conn"><i class="dot"></i><span>Server</span><b></b></a>
+    <a href="#status" class="stat" id="llm"><i class="dot"></i><span>Model</span><b></b></a>
+    <a href="#status" class="stat" id="voice"><i class="dot"></i><span>Voice</span><b></b></a>
+    <a href="#status" class="stat" id="mic"><i class="dot"></i><span>Speech input</span><b></b></a>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<main>
+  <div class="topbar">
+    <button type="button" class="icon" id="navBtn" aria-label="Menu" aria-controls="side" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    <span>Parley</span>
+    <a href="#status" class="stat" id="topConn"><i class="dot"></i><b></b></a>
+  </div>
+  <p id="holdNote" class="banner" role="status" hidden></p>
+
+  <div id="view-chat" class="view chat">
+    <div class="talk">
+      <div class="page-head">
+        <h1>Chat</h1>
+        <span id="state" class="badge" title="What the character is doing">idle</span>
+        <span class="grow"></span>
+        <button type="button" class="sm" id="chatChange" aria-controls="setup">Change chat</button>
+        <button type="button" class="sm" id="panelBtn" aria-controls="chatPanel">Details</button>
+      </div>
+      <div class="setup" id="setup">
+        <label>Character <select id="charSel"></select></label>
+        <label>Chat <select id="chatSel"></select></label>
+        <label title="What a new chat starts from, on top of the character's usual situation">Scenario <select id="scenSel"><option value="">None</option></select></label>
+        <div class="row">
+          <button id="startBtn" class="primary">Start</button>
+          <button id="stopBtn">Stop</button>
+        </div>
+      </div>
+      <p class="hint" id="scenInfo"></p>
+      <section class="card convo" aria-label="Conversation">
+        <button type="button" class="mood" id="mood" title="It changes with how you treat them. Press for the details" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9.6v.8M15 9.6v.8"/><path id="moodMouth"/></svg>
+          <span id="moodText"></span><span class="scale" aria-hidden="true"><i id="moodBar"></i></span><span class="hint why" id="moodWhy"></span>
+        </button>
+        <div id="transcript" class="transcript"><p class="empty">Pick a character and press Start.</p></div>
+        <div class="composer">
+          <form id="sayForm" class="say" autocomplete="off">
+            <input type="text" id="sayText" placeholder="Say something…" aria-label="Message">
+            <button class="primary" id="sendBtn">Send</button>
+            <button type="button" id="micBtn" title="Push to talk: hold, speak, release" disabled>Hold to talk</button>
+          </form>
+          <div class="row tools">
+            <button class="sm" id="btnInterrupt" title="Esc">Interrupt</button>
+            <button class="sm" id="btnRegen" title="Replace the last reply with a new one">Regenerate</button>
+            <button class="sm" id="btnContinue" title="Let the character go on talking">Continue</button>
+            <button class="sm" id="btnRollback" title="Take back the last exchange">Roll back</button>
+            <button class="sm" id="btnNew" title="Start over with the same character">New chat</button>
+            <label class="switch"><input type="checkbox" id="speakToggle"> Speak replies</label>
+          </div>
+          <div class="timing" id="timing"></div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="panel" id="chatPanel" aria-label="Chat details">
+      <div class="card-head" id="panelClose"><h2 class="grow">Details</h2><button type="button" class="icon sm quiet" id="panelX" aria-label="Close the details"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div class="tabs" role="tablist" aria-label="Chat details">
+        <button type="button" role="tab" id="tab-character" aria-controls="pane-character">Character</button>
+        <button type="button" role="tab" id="tab-events" aria-controls="pane-events">Events</button>
+        <button type="button" role="tab" id="tab-prompt" aria-controls="pane-prompt">Prompt</button>
+        <button type="button" role="tab" id="tab-log" aria-controls="pane-log">Log</button>
+      </div>
+
+      <div id="pane-character" role="tabpanel" aria-labelledby="tab-character">
+        <section>
+          <div class="card-head">
+            <h2 class="grow" id="charName">No character</h2>
+            <button class="sm" id="editChar" title="Edit the selected character's card">Edit</button>
+            <details class="menu" id="charMenu"><summary class="btn sm">More</summary><div>
+              <button class="sm" id="newChar">New character</button>
+              <label class="btn sm" for="cardFile">Import card</label>
+              <button class="sm" id="exportChar" title="Save the selected character's card as a file (Character Card JSON)">Export card</button>
+              <button class="sm danger" id="delChar">Delete</button>
+            </div></details>
+            <input type="file" id="cardFile" accept=".png,.json,image/png,application/json" hidden>
+          </div>
+          <p class="hint" id="charInfo"></p>
+          <div id="charTags"></div>
+        </section>
+        <section id="voiceBox">
+          <h2>Speaking voice</h2>
+          <div class="pick" style="margin-bottom:12px">
+            <label>Voice <select id="voiceSel"><option value="">Default</option></select></label>
+            <button type="button" class="icon" id="voiceReload" title="Reload the voice list (after adding or training a voice)" aria-label="Reload the voice list"><svg class="ico" aria-hidden="true"><use href="#i-reload"/></svg></button>
+          </div>
+          <label>Effect <select id="fxSel"><option value="">None</option></select></label>
+          <div class="grid three">
+            <label title="-10 (slow) to 10 (fast)">Speed <input type="number" id="rateIn" min="-10" max="10" step="1" placeholder="0"></label>
+            <label title="semitones, -12 to 12">Pitch <input type="number" id="pitchIn" min="-12" max="12" step="0.5" placeholder="0"></label>
+            <label title="0 to 100">Volume <input type="number" id="volumeIn" min="0" max="100" step="5" placeholder="100"></label>
+          </div>
+          <p class="hint"><span id="voiceHint"></span> <a href="#voices" data-trainer hidden>Make a new voice</a></p>
+        </section>
+        <section id="attBox" hidden>
+          <div class="card-head"><h2 class="grow">Attitude toward you</h2><span id="attLevel"></span></div>
+          <input type="range" id="attScore" min="-100" max="100" step="1" list="attMarks" aria-label="Attitude toward you, from hostile to devoted" title="Drag to set it">
+          <datalist id="attMarks"><option value="0"></option></datalist>
+          <p class="hint" id="attWhy" style="margin:4px 0 0"></p>
+        </section>
+        <section>
+          <h2>Answers to events</h2>
+          <label>How often the character reacts in this chat <select id="profileSel" disabled><option>quiet</option><option>balanced</option><option>talkative</option></select></label>
+        </section>
+      </div>
+
+      <div id="pane-events" role="tabpanel" aria-labelledby="tab-events" hidden>
+        <section>
+          <h2>Send an event</h2>
+          <label>Text <input type="text" id="evText" placeholder="e.g. {{user}} taps the counter twice."></label>
+          <div class="grid">
+            <label>Route
+              <select id="evRoute"><option>react</option><option>note</option><option>state</option><option>drop</option><option>say</option><option>narrate</option></select>
+            </label>
+            <label>Priority
+              <select id="evPriority"><option>normal</option><option>low</option><option>urgent</option></select>
+            </label>
+            <label>Key <input type="text" id="evKey" placeholder="e.g. body.wren.touch"></label>
+            <label>Source <input type="text" id="evSource" value="studio"></label>
+          </div>
+          <div class="row"><button id="evSend">Send event</button><label class="switch" title="say and narrate: speak the text word for word instead of having the model write the line"><input type="checkbox" id="evExact"> Word for word</label></div>
+          <p class="hint" style="margin:8px 0 0">react events within the window become one reply; they wait while a reply runs. say and narrate wait for the turn too, unless urgent.</p>
+        </section>
+        <section>
+          <h2>Context</h2>
+          <label>Text <input type="text" id="ctxText" placeholder="e.g. Rain is drumming on the roof."></label>
+          <div class="grid">
+            <label>Key <input type="text" id="ctxKey" placeholder="scene"></label>
+            <label>Position <select id="ctxPos"><option>tail</option><option>system</option></select></label>
+            <label title="A flag expression">When <input type="text" id="ctxWhen" placeholder="e.g. pose.sitting & !busy"></label>
+            <label>Seconds to keep <input type="text" id="ctxTtl" placeholder="optional"></label>
+          </div>
+          <div class="row"><button id="ctxSet">Set context</button><button id="ctxClear" title="Clear the context with this key">Clear key</button><button id="ctxClearPrefix" title="Clear every context whose key starts with this">Clear prefix</button></div>
+        </section>
+        <section>
+          <h2>Flags</h2>
+          <div class="grid">
+            <label>Set <input type="text" id="flSet" placeholder="pose.sitting, mood.calm"></label>
+            <label>Clear <input type="text" id="flClear" placeholder="pose.*"></label>
+          </div>
+          <div class="row"><button id="flApply">Apply flags</button><span class="hint" id="flags">Flags: none</span></div>
+        </section>
+        <section>
+          <h2>Actions</h2>
+          <label>A JSON list, as <code>actions.declare</code> takes it <input type="text" id="acJson" placeholder='[{"name": "wave", "description": "Wave at {{user}}.", "once": true}]'></label>
+          <div class="row"><button id="acDeclare">Declare actions</button></div>
+          <p class="hint" id="actions" style="margin:8px 0">Actions: none. After each reply the model may pick one; a button below runs one now.</p>
+          <div class="row" id="acButtons"></div>
+        </section>
+      </div>
+
+      <div id="pane-prompt" role="tabpanel" aria-labelledby="tab-prompt" hidden>
+        <h2>The next prompt</h2>
+        <p class="hint">What the model would be sent for the next reply, with the flags, contexts and waiting events.</p>
+        <div class="row"><button id="btnPrompt">Show the next prompt</button></div>
+        <p class="hint" id="promptStats" style="margin:10px 0 0"></p>
+        <pre class="log" id="promptOut" hidden></pre>
+      </div>
+
+      <div id="pane-log" role="tabpanel" aria-labelledby="tab-log" hidden>
+        <div class="card-head"><h2 class="grow">Protocol log</h2><button id="wireClear" class="sm">Clear</button></div>
+        <p class="hint">The last 300 frames between this page and the server, without pings. This page is a client like any app: with <b>Speak replies</b> on, the server voices every chunk, and the page plays them in order and reports playback, which ends the turn and decides what was heard.</p>
+        <p class="hint"><kbd>Enter</kbd> sends, <kbd>Esc</kbd> interrupts. Sending while a reply streams or speaks cancels it and keeps only what was already heard.</p>
+        <pre class="log" id="wire"></pre>
+      </div>
+    </aside>
+  </div>
+
+  <div id="view-characters" class="view" hidden><div class="page">
+    <div class="page-head">
+      <h1>Characters</h1><span class="badge" id="chCount" hidden></span><span class="grow"></span>
+      <div class="row"><label class="btn" for="cardFile" style="margin:0;font-size:1rem">Import card</label>
+        <button id="chLib">Add from library</button>
+        <button id="chNew" class="primary">New character</button></div>
+    </div>
+    <p class="page-intro">Who you can talk to. Each one is a card with a personality, a voice and, if you like, a chat model of its own.</p>
+    <div class="find"><input type="search" id="chFind" placeholder="Find by name or tag" aria-label="Find by name or tag"></div>
+    <ul class="items" id="chList"></ul>
+  </div></div>
+
+  <div id="view-scenarios" class="view" hidden><div class="page">
+    <div class="page-head">
+      <h1>Scenarios</h1><span class="badge" id="snCount" hidden></span><span class="grow"></span>
+      <button id="snNew" class="primary">New scenario</button>
+    </div>
+    <p class="page-intro">What a new chat can start from, with any character. It comes on top of the character's own Usual situation, which is in every chat with them.</p>
+    <ul class="items" id="snList"></ul>
+  </div></div>
+
+  <div id="view-voices" class="view" hidden>
+    <div class="page" id="voicesDown" hidden>
+      <div class="page-head"><h1>Voices</h1></div>
+      <div class="empty"><p id="voicesWhy"></p><button id="voicesRetry">Try again</button></div>
+    </div>
+    <iframe id="voiceFrame" class="frame" title="Voices" allow="microphone; autoplay" hidden></iframe>
+  </div>
+
+  <div id="view-tools" class="view" hidden><div class="page">
+    <div class="page-head"><h1>Speech tools</h1></div>
+    <p class="page-intro">Hear any voice, and see what the voice service makes of a text before it speaks.</p>
+    <div class="cols">
+      <section class="card">
+        <h2>Try a voice</h2>
+        <p class="hint">Every voice a character can speak with.</p>
+        <label>Voice <select id="tryVoice"><option value="">(loading)</option></select></label>
+        <label>Text <textarea id="tryText" rows="3" maxlength="1000">Hello! This is what I sound like. Shall we have some tea and a chat?</textarea></label>
+        <label>Effect <select id="tryFx"><option value="">None</option></select></label>
+        <div class="row"><button id="tryGo" class="primary">Speak</button><span class="hint grow" id="tryNote" role="status"></span></div>
+        <div id="tryOut"></div>
+      </section>
+      <section class="card">
+        <h2>See how a line is read</h2>
+        <p class="hint">Before speaking, the voice service spells out numbers, symbols and abbreviations, and drops markup and stage directions.</p>
+        <label>Text <textarea id="spText" rows="3">Wren's shop opens at 9 a.m. [smiles] (waves) A fern is $4.50 today, 20% off!</textarea></label>
+        <div class="row"><button id="spGo" class="primary">Show the spoken text</button></div>
+        <pre class="log" id="spOut" hidden></pre>
+      </section>
+      <section class="card" data-trainer hidden>
+        <h2>Change the voice in a recording</h2>
+        <p class="hint">The words and the delivery stay; the voice becomes the one you pick. It takes a cloned or trained voice.</p>
+        <label>Recording <input type="file" id="vcFile" accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.flac,.ogg,.opus"></label>
+        <label>Change it to <select id="vcVoice"><option value="">(loading)</option></select></label>
+        <div class="grid">
+          <label>Conversion model <select id="vcModel"><option value="">The service's default</option></select></label>
+          <label>Effect <select id="vcFx"><option value="">None</option></select></label>
+        </div>
+        <div class="row"><button id="vcGo" class="primary" disabled>Convert</button><span class="hint grow" id="vcNote" role="status"></span></div>
+        <div id="vcOut"></div>
+      </section>
+    </div>
+  </div></div>
+
+  <div id="view-status" class="view" hidden><div class="page">
+    <div class="page-head"><h1>Status</h1><span class="grow"></span><button id="svcRefresh">Refresh</button></div>
+    <p class="page-intro">What is running, what it uses, and which features are switched on.</p>
+    <div id="svcOut"><p class="hint">Loading…</p></div>
+  </div></div>
+
+  <div id="view-settings" class="view" hidden><div class="page">
+    <div class="page-head"><h1>Settings</h1><span class="grow"></span><button id="stDrop" hidden>Discard</button><button id="stSave" class="primary" disabled>Save</button></div>
+    <p class="page-intro">How Parley uses this machine, and everything its <code>.env</code> file can set.</p>
+    <div id="stWhy" class="card notice" hidden></div>
+    <div id="stAll" hidden>
+      <section class="card">
+        <div class="card-head"><h2 class="grow">Quality</h2><span id="stMachine" class="hint"></span></div>
+        <div id="stLevels" class="levels" role="radiogroup" aria-label="Quality"></div>
+        <p class="hint" id="stNow"></p>
+        <div id="stNarrow" class="row" hidden><p class="warn grow" style="margin:0"></p><button type="button" class="sm" id="stAuto">Let the level decide</button></div>
+      </section>
+      <div class="page-head"><h2 style="margin:0">Overrides</h2><span class="grow"></span><label class="switch"><input type="checkbox" id="stMine"> Only what is changed here</label></div>
+      <p class="page-intro">A value set here wins over <code>.env</code>; Reset goes back to it. Keys are never shown.</p>
+      <div class="find"><input type="search" id="stFind" placeholder="Find a setting" aria-label="Find a setting"></div>
+      <div id="stGroups"></div>
+    </div>
+  </div></div>
+
+  <div id="view-api" class="view" hidden><div class="page">
+    <div class="page-head"><h1>API</h1></div>
+    <p class="page-intro">Every address of this server, and the voice service's under <code>/voice/</code>. Pick one to see an example and fill in the request. The WebSocket protocol (<code>/ws</code>, docs/PROTOCOL.md) is what the Chat page speaks: its frames are in the chat's Details, under Log.</p>
+    <div class="api">
+      <div>
+        <div class="find"><input type="search" id="apFind" placeholder="Find an endpoint" aria-label="Find an endpoint"></div>
+        <div id="apList"></div>
+      </div>
+      <div class="try">
+      <section class="card" id="apExample">
+        <div class="card-head"><h2>Example</h2><span class="grow"></span><button type="button" id="apCurl" class="sm">Copy as curl</button></div>
+        <p class="hint" id="apExNote"></p>
+        <h3 id="apExReqHead">Request</h3>
+        <pre class="log" id="apExReq" tabindex="0"></pre>
+        <h3 id="apExResHead">Response</h3>
+        <pre class="log" id="apExRes" tabindex="0"></pre>
+      </section>
+      <section class="card" id="apCard">
+        <h2>Try it</h2>
+        <div class="grid" style="grid-template-columns: 7em minmax(0, 1fr)">
+          <label>Method <select id="apMethod"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></label>
+          <label>Path <input type="text" id="apPath" value="/api/info" spellcheck="false" autocomplete="off"></label>
+        </div>
+        <div id="apBodyBox">
+          <label>Body (JSON) <textarea id="apBody" rows="4" spellcheck="false" placeholder="(none)"></textarea></label>
+          <label>Or a file as the body (an audio file, a card) <input type="file" id="apFile"></label>
+        </div>
+        <div class="row"><button id="apSend" class="primary">Send</button><button id="apClear">Clear</button><span class="hint grow" id="apStatus" role="status"></span></div>
+        <div id="apOut"></div>
+      </section>
+      </div>
+    </div>
+  </div></div>
+</main>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
+
+<!-- The API page's examples: what each address in ENDPOINTS gets and answers, one per line. Answers of a
+     real server, shortened ("cut" says so on the page); tests/test_web_pages.py checks that none is missing
+     and tests/test_api_examples.py compares them with a running brain. Only Wren, never real voices or chats. -->
+<script type="application/json" id="apExamples">
+{
+"GET /api/info": {"cut": 1, "res": {"server": "parley-brain", "version": "0.1.0", "protocol": 2, "user": "User", "llm": {"backend": "openai", "reachable": true, "detail": "ok"}, "model": {"current": "gemma-4-12B-it-Q4_K_M", "status": "loaded"}, "voice": {"url": "http://127.0.0.1:8765", "reachable": true, "default_voice": "", "detail": "ok"}, "stt": {"backend": "whisper", "model": "small.en", "state": "ready", "detail": "ok"}, "features": {"hosted_models": false, "character_models": true, "tts": true, "stt": true, "summary": true, "auto_actions": true, "attitude": true}}},
+"GET /api/models": {"res": {"current": "gemma-4-12B-it-Q4_K_M", "status": "loaded", "progress": null, "error": null, "default": "gemma-4-12B-it-Q4_K_M", "selected": "gemma-4-12B-it-Q4_K_M", "items": [{"id": "gemma-4-12B-it-Q4_K_M", "size_gb": 7.38, "status": "loaded"}, {"id": "another-model-Q4_K_M", "size_gb": 7.1, "status": "unloaded"}], "hold": null}},
+"POST /api/models/select": {"req": {"model": "another-model-Q4_K_M"}, "res": {"current": "another-model-Q4_K_M", "status": "loading", "progress": 0.0, "error": null, "default": "gemma-4-12B-it-Q4_K_M", "selected": "another-model-Q4_K_M", "items": [{"id": "gemma-4-12B-it-Q4_K_M", "size_gb": 7.38, "status": "unloaded"}, {"id": "another-model-Q4_K_M", "size_gb": 7.1, "status": "loading"}], "hold": null}},
+"GET /api/characters": {"res": {"characters": [{"id": 1, "name": "Wren", "source": "seed", "created": 1797179813.9, "updated": 1797179813.9, "tags": ["parley", "default", "sfw"], "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter."}]}},
+"POST /api/characters": {"status": 201, "req": {"spec": "chara_card_v2", "spec_version": "2.0", "data": {"name": "Wren", "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "first_mes": "[happy] Oh, hi there! Perfect timing, I just put the kettle on."}}, "cut": 1, "res": {"id": 2, "name": "Wren", "source": "json", "created": 1797179813.9, "updated": 1797179813.9, "tags": [], "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "card": {"name": "Wren", "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "first_mes": "[happy] Oh, hi there! Perfect timing, I just put the kettle on.", "spec": "chara_card_v2", "spec_version": "2.0"}}},
+"GET /api/characters/{character}": {"cut": 1, "res": {"id": 1, "name": "Wren", "source": "seed", "created": 1797179813.9, "updated": 1797179813.9, "tags": ["parley", "default", "sfw"], "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "card": {"name": "Wren", "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "personality": "friendly, curious, playful, patient, honest, a little teasing", "first_mes": "[happy] Oh, hi there! Perfect timing, I just put the kettle on.", "tags": ["parley", "default", "sfw"], "extensions": {"parley": {"voice": "Claribel Dervla", "language": "en"}}, "spec": "chara_card_v2", "spec_version": "2.0"}}},
+"GET /api/characters/{character}/export": {"cut": 1, "res": {"spec": "chara_card_v2", "spec_version": "2.0", "data": {"name": "Wren", "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "personality": "friendly, curious, playful, patient, honest, a little teasing", "first_mes": "[happy] Oh, hi there! Perfect timing, I just put the kettle on.", "tags": ["parley", "default", "sfw"], "extensions": {"parley": {"voice": "Claribel Dervla", "language": "en"}}}}},
+"PATCH /api/characters/{character}": {"req": {"parley": {"voice": "Claribel Dervla", "fx": null, "rate": 0, "pitch": 0, "volume": 100}}, "cut": 1, "res": {"id": 1, "name": "Wren", "source": "seed", "created": 1797179813.9, "updated": 1797179813.9, "tags": ["parley", "default", "sfw"], "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "card": {"name": "Wren", "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "personality": "friendly, curious, playful, patient, honest, a little teasing", "first_mes": "[happy] Oh, hi there! Perfect timing, I just put the kettle on.", "tags": ["parley", "default", "sfw"], "extensions": {"parley": {"voice": "Claribel Dervla", "language": "en", "rate": 0, "pitch": 0, "volume": 100}}, "spec": "chara_card_v2", "spec_version": "2.0"}}},
+"DELETE /api/characters/{character}": {"res": {"deleted": 1}},
+"GET /api/library": {"cut": 1, "res": {"characters": [{"id": "wren", "name": "Wren", "voice": "clone: Wren.wav", "temperament": null, "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "first_mes": "[happy] Oh, hi there! Perfect timing, I just put the kettle on.", "added": true}]}},
+"POST /api/library/wren": {"status": 201, "cut": 1, "res": {"id": 2, "name": "Wren", "source": "library", "created": 1797179813.9, "updated": 1797179813.9, "tags": ["parley", "default", "sfw"], "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "card": {"name": "Wren", "description": "{{char}} is a warm, quick-witted woman in her late twenties who runs The Greenhouse, a small plant shop with a tea counter.", "first_mes": "[happy] Oh, hi there! Perfect timing, I just put the kettle on.", "spec": "chara_card_v2", "spec_version": "2.0"}}},
+"GET /api/voices": {"cut": 1, "res": {"voices": ["Claribel Dervla", "Daisy Studious", "clone: Wren.wav", "trained: Wren"], "fx": [{"id": "deeper", "label": "Deeper"}, {"id": "radio", "label": "Radio"}], "default": ""}},
+"GET /api/scenarios": {"res": {"scenarios": [{"id": 2, "name": "A rainy afternoon", "created": 1797179813.9}]}},
+"POST /api/scenarios": {"status": 201, "req": {"name": "A rainy afternoon", "setting": "Rain drums on the greenhouse roof.", "flags": ["raining"], "lore": [{"keys": ["umbrella"], "text": "The shop lends umbrellas from a stand by the door."}], "profile": "balanced"}, "res": {"id": 2, "name": "A rainy afternoon", "setting": "Rain drums on the greenhouse roof.", "flags": ["raining"], "lore": [{"keys": ["umbrella"], "text": "The shop lends umbrellas from a stand by the door."}], "profile": "balanced"}},
+"GET /api/scenarios/{scenario}": {"res": {"id": 2, "name": "A rainy afternoon", "setting": "Rain drums on the greenhouse roof.", "flags": ["raining"], "lore": [{"keys": ["umbrella"], "text": "The shop lends umbrellas from a stand by the door."}], "profile": "balanced"}},
+"PATCH /api/scenarios/{scenario}": {"req": {"setting": "The rain has stopped."}, "res": {"id": 2, "name": "A rainy afternoon", "setting": "The rain has stopped.", "flags": ["raining"], "lore": [{"keys": ["umbrella"], "text": "The shop lends umbrellas from a stand by the door."}], "profile": "balanced"}},
+"DELETE /api/scenarios/{scenario}": {"res": {"deleted": 2}},
+"GET /api/chats?character={character}": {"res": {"chats": [{"id": 7, "character_id": 1, "scenario_id": 2, "bindings": [{"role": "main", "character_id": 1, "target": ""}], "title": "Wren, 2026-12-13 16:36", "created": 1797179813.9, "updated": 1797179817.9, "profile": "balanced", "messages": 2}]}},
+"GET /api/chats/{chat}/messages": {"cut": 1, "res": {"chat": {"id": 7, "character_id": 1, "scenario_id": 2, "bindings": [{"role": "main", "character_id": 1, "target": ""}], "title": "Wren, 2026-12-13 16:36", "created": 1797179813.9, "updated": 1797179817.9, "profile": "balanced", "messages": 2}, "messages": [{"id": 31, "chat_id": 7, "role": "user", "sender": "User", "text": "Hi! What are you working on?", "heard_text": null, "created": 1797179813.9, "meta": {}, "display": "Hi! What are you working on?"}, {"id": 32, "chat_id": 7, "role": "char", "sender": "Wren", "text": "[happy] Repotting the ferns. They've outgrown everything I own.", "heard_text": null, "created": 1797179814.9, "meta": {"kind": "reply"}, "display": "Repotting the ferns. They've outgrown everything I own."}]}},
+"GET /api/chats/{chat}/prompt": {"cut": 1, "res": {"prompt": {"messages": [{"role": "user", "content": "You are Wren, talking with User in a live, spoken role-play conversation. …"}], "stats": {"system": 405, "history": 11, "total": 449, "budget": 7173}}, "summary": null, "profile": "balanced", "flags": ["raining"], "contexts": [], "actions": [], "pending_events": [], "pending_line": null, "state": "idle"}},
+"GET /api/chats/{chat}/summary": {"res": {"chat_id": 7, "summary": "User came in from the rain and asked about a wilting basil.", "upto_id": 24, "updated": 1797179813.9, "enabled": true}},
+"GET /api/gpu": {"res": {"held": false, "by": null, "reason": null, "until": null, "unloaded": null}},
+"POST /api/gpu/hold": {"res": {"held": true, "by": "me", "reason": "testing", "until": 1797179873.9, "unloaded": "gemma-4-12B-it-Q4_K_M"}},
+"POST /api/gpu/release": {"req": {"by": "me"}, "res": {"held": false, "reloading": "gemma-4-12B-it-Q4_K_M"}},
+"GET /api/settings": {"cut": 1, "res": {"groups": [{"id": "replies", "label": "Replies", "help": "The chat model and what it is asked."}], "items": [{"name": "PARLEY_MAX_SENTENCES", "group": "replies", "label": "Sentences per reply", "kind": "int", "applies": ["brain"], "default": "3", "overridden": true, "outside": {"value": "3", "set": true, "source": "default"}, "value": "4", "set": true, "source": "app"}]}},
+"POST /api/settings": {"res": {"applies": ["brain"]}},
+"GET /audio/{audio}.wav": {"res": {"type": "audio/wav", "file": "a WAV file"}},
+"WS /ws": {"frames": [[">", {"type": "hello", "client": "my-app", "version": "1.0", "protocol": 2, "capabilities": {"audio": "wav-http"}}], ["<", {"type": "welcome", "server": "parley-brain", "version": "0.1.0", "protocol": 2, "user": "User"}], [">", {"type": "session.start", "chat_id": "new", "character_id": 1}], ["<", {"type": "session.started", "chat_id": 7, "resumed": false, "character": {"id": 1, "name": "Wren"}, "state": "idle"}], [">", {"type": "say", "text": "Hi! What are you working on?"}], ["<", {"type": "reply.start", "message_id": 32, "speaker": "Wren", "role": "main", "kind": "reply"}], ["<", {"type": "reply.chunk", "message_id": 32, "index": 0, "text": "Repotting the ferns.", "emotion": "happy", "audio": "/audio/8a36b9d3291f10cb3e329b54fa4ff861.wav", "duration": 1.6, "range": [0, 28]}], ["<", {"type": "reply.end", "message_id": 32, "speaker": "Wren", "text": "Repotting the ferns.", "chunks": 1}]]},
+"GET /voice/api/info": {"cut": 1, "res": {"breeze": {"on": false, "state": "off", "progress": null, "error": null}, "device": "cuda", "language": "en", "languages": ["en", "es", "fr"], "model": "xtts", "vc": "openvoice", "models": [{"id": "xtts", "label": "XTTS-v2 - best quality, clones voices", "loaded": true, "parked": false, "clones": true, "hosted": false}], "vcs": [{"id": "openvoice", "label": "OpenVoice v2 - works from a short sample", "loaded": false}], "fx": [{"id": "deeper", "label": "Deeper"}], "busy": null, "trainer": {"running": false, "job": null, "needs": null}, "gpu_hold": {"held": false, "by": null, "reason": null}}},
+"GET /voice/voices": {"cut": 1, "res": {"type": "text/plain", "text": "Claribel Dervla\nDaisy Studious\nclone: Wren.wav\ntrained: Wren"}},
+"GET /voice/api/voices?model=xtts": {"cut": 1, "res": {"voices": ["Claribel Dervla", "Daisy Studious", "clone: Wren.wav"]}},
+"GET /voice/tts?text=Hello there, nice to meet you.&voice=": {"path": "/voice/tts?text=Hello there, nice to meet you.&voice=Claribel Dervla", "res": {"type": "audio/wav", "file": "a WAV file", "headers": {"X-Spoken-Text": "Hello%20there%2C%20nice%20to%20meet%20you."}}},
+"GET /voice/api/spoken?text=A fern is $4.50 today, 20% off.": {"res": {"source_text": "A fern is $4.50 today, 20% off.", "spoken_text": "A fern is four dollars, fifty cents today, twenty percent off.", "language": "en"}},
+"POST /voice/vc?voice=": {"path": "/voice/vc?voice=clone: Wren.wav", "file": "audio/wav", "res": {"type": "audio/wav", "file": "a WAV file"}},
+"GET /voice/api/gpu": {"res": {"held": false, "by": null, "reason": null}},
+"GET /voice/api/studio/gpu": {"res": {"gpu": {"total_gb": 16.0, "free_gb": 4.5, "speech_gb": 2.1}, "trainer": {"running": true, "job": null, "needs": {"gpu_gb": 9.6, "gpu_full_gb": 12.0, "seconds": 100, "clip_seconds": 11.5}}, "hold": {"held": false, "by": null, "reason": null}}},
+"GET /voice/api/studio/voices": {"res": {"voices": [{"slug": "Wren", "name": "Wren", "language": "en", "lines": 2, "recorded": 1, "seconds": 4.0, "flagged": 0, "reference": false, "trained": false, "model": null, "trial": null, "training": null, "import": null}]}},
+"POST /voice/api/studio/voices": {"status": 201, "req": {"name": "Wren", "language": "en", "script": "The ferns by the window like the morning light.\nCome in, the kettle is on."}, "res": {"slug": "Wren", "name": "Wren", "language": "en", "lines": 2, "recorded": 0, "seconds": 0, "flagged": 0, "reference": false, "trained": false, "model": null, "trial": null, "training": null, "import": null, "script": [{"text": "The ferns by the window like the morning light.", "take": null, "imported": false}, {"text": "Come in, the kettle is on.", "take": null, "imported": false}], "limits": {"reference_seconds": 6.0, "train_seconds": null}}},
+"GET /voice/api/studio/voices/{slug}": {"res": {"slug": "Wren", "name": "Wren", "language": "en", "lines": 2, "recorded": 1, "seconds": 4.0, "flagged": 0, "reference": false, "trained": false, "model": null, "trial": null, "training": null, "import": null, "script": [{"text": "The ferns by the window like the morning light.", "take": {"text": "The ferns by the window like the morning light.", "recorded": "2026-12-13T16:37:09Z", "duration": 3.98, "speech_db": -19.9, "snr_db": 53.5, "issues": []}, "imported": false}, {"text": "Come in, the kettle is on.", "take": null, "imported": false}], "limits": {"reference_seconds": 6.0, "train_seconds": null}}},
+"DELETE /voice/api/studio/voices/{slug}": {"res": {"ok": true}},
+"PUT /voice/api/studio/voices/{slug}/takes/{n}": {"file": "audio/wav", "res": {"text": "The ferns by the window like the morning light.", "recorded": "2026-12-13T16:37:09Z", "duration": 3.98, "speech_db": -19.9, "snr_db": 53.5, "issues": []}},
+"GET /voice/api/studio/voices/{slug}/takes/{n}.wav": {"res": {"type": "audio/wav", "file": "a WAV file"}},
+"POST /voice/api/studio/voices/{slug}/takes/{n}/text": {"req": {"text": "The ferns by the window like morning light."}, "res": {"text": "The ferns by the window like morning light.", "take": {"text": "The ferns by the window like morning light.", "recorded": "2026-12-13T16:37:09Z", "duration": 3.98, "speech_db": -19.9, "snr_db": 53.5, "issues": [], "edited": "2026-12-13T16:38:20Z"}}},
+"DELETE /voice/api/studio/voices/{slug}/takes/{n}": {"res": {"ok": true}},
+"DELETE /voice/api/studio/voices/{slug}/takes": {"res": {"slug": "Wren", "name": "Wren", "language": "en", "lines": 2, "recorded": 0, "seconds": 0, "flagged": 0, "reference": false, "trained": false, "model": null, "trial": null, "training": null, "import": null, "script": [{"text": "The ferns by the window like the morning light.", "take": null, "imported": false}, {"text": "Come in, the kettle is on.", "take": null, "imported": false}], "limits": {"reference_seconds": 6.0, "train_seconds": null}}},
+"POST /voice/api/studio/voices/{slug}/import?name=recording.m4a": {"status": 202, "file": "audio/mp4", "res": {"state": "queued", "file": "recording.m4a", "done": 0, "total": 0, "added": 0, "skipped": 0, "queued": 1, "files": [], "message": ""}},
+"DELETE /voice/api/studio/voices/{slug}/import": {"res": {"slug": "Wren", "name": "Wren", "language": "en", "lines": 2, "recorded": 1, "seconds": 4.0, "flagged": 0, "reference": false, "trained": false, "model": null, "trial": null, "training": null, "import": null, "script": [{"text": "The ferns by the window like the morning light.", "take": {"text": "The ferns by the window like the morning light.", "recorded": "2026-12-13T16:37:09Z", "duration": 3.98, "speech_db": -19.9, "snr_db": 53.5, "issues": []}, "imported": false}, {"text": "Come in, the kettle is on.", "take": null, "imported": false}], "limits": {"reference_seconds": 6.0, "train_seconds": null}}},
+"POST /voice/api/studio/voices/{slug}/build": {"res": {"voice": "clone: Wren.wav", "takes": 2, "seconds": 7.7}},
+"POST /voice/api/studio/voices/{slug}/train": {"res": {"state": "queued", "epochs": 10, "epoch": 0, "progress": 0.0, "requested": "2026-12-13T16:40:00Z", "running": true, "message": "Waiting for the trainer…"}},
+"GET /voice/api/studio/voices/{slug}/train": {"res": {"training": {"state": "training", "epochs": 10, "epoch": 3, "progress": 0.3, "requested": "2026-12-13T16:40:00Z", "running": true}, "log": "…"}},
+"DELETE /voice/api/studio/voices/{slug}/train": {"res": {"ok": true}},
+"POST /voice/api/studio/voices/{slug}/trial": {"res": {"slug": "Wren", "name": "Wren", "language": "en", "lines": 2, "recorded": 1, "seconds": 4.0, "flagged": 0, "reference": false, "trained": true, "model": {"base": "tts_models/multilingual/multi-dataset/xtts_v2", "language": "en", "epochs": 10, "clips": 27, "eval_loss": 3.1, "trained": "2026-12-13T17:02:11Z", "saved": "2026-12-13T17:05:40Z", "changed": 0}, "trial": null, "training": null, "import": null, "script": [{"text": "The ferns by the window like the morning light.", "take": {"text": "The ferns by the window like the morning light.", "recorded": "2026-12-13T16:37:09Z", "duration": 3.98, "speech_db": -19.9, "snr_db": 53.5, "issues": []}, "imported": false}, {"text": "Come in, the kettle is on.", "take": null, "imported": false}], "limits": {"reference_seconds": 6.0, "train_seconds": null}}},
+"DELETE /voice/api/studio/voices/{slug}/trial": {"res": {"slug": "Wren", "name": "Wren", "language": "en", "lines": 2, "recorded": 1, "seconds": 4.0, "flagged": 0, "reference": false, "trained": false, "model": null, "trial": null, "training": null, "import": null, "script": [{"text": "The ferns by the window like the morning light.", "take": {"text": "The ferns by the window like the morning light.", "recorded": "2026-12-13T16:37:09Z", "duration": 3.98, "speech_db": -19.9, "snr_db": 53.5, "issues": []}, "imported": false}, {"text": "Come in, the kettle is on.", "take": null, "imported": false}], "limits": {"reference_seconds": 6.0, "train_seconds": null}}}
+}
+</script>
+
+<dialog id="charDlg" class="dlg" aria-labelledby="charDlgTitle">
+  <form method="dialog" id="charForm" autocomplete="off">
+    <div class="head"><h2 id="charDlgTitle">Edit character</h2><p class="hint">The texts here go to the model, all but the creator notes. <code>{{char}}</code> and <code>{{user}}</code> are filled in; in System prompt and Post-history instructions, <code>{{original}}</code> keeps the server's own text.</p></div>
+    <div class="body">
+      <h3>Basics</h3>
+      <div class="grid">
+        <label>Name <input type="text" name="name" maxlength="100" required></label>
+        <label>Tags <input type="text" name="tags" placeholder="comma separated, e.g. sfw, shopkeeper"></label>
+      </div>
+      <div class="grid">
+        <label>Voice <select name="voice"><option value="">Default</option></select></label>
+        <label>Chat model <select name="model" title="The model this character's replies use. Another local model loads for its turns (that takes a while); empty: the server's model."><option value="">The server's model</option></select></label>
+      </div>
+      <h3>Who they are</h3>
+      <label>Description <span class="count" data-for="description"></span><textarea name="description" rows="5" maxlength="32000" placeholder="Who {{char}} is: looks, background, how they talk."></textarea></label>
+      <label>Personality <span class="count" data-for="personality"></span><textarea name="personality" rows="2" maxlength="32000"></textarea></label>
+      <label>Usual situation <span class="count" data-for="scenario"></span><textarea name="scenario" rows="3" maxlength="32000" placeholder="Where {{char}} normally is, what is going on, and how {{user}} comes to be there."></textarea></label>
+      <p class="hint">In every chat with them, and what the first message builds on. A scenario picked for a chat comes on top of it.</p>
+      <label>How emotional they are <select name="temperament"><option value="">as their personality says</option><option value="stoic">stoic: calm and calculating, hardly shows a feeling</option><option value="steady">steady: even-tempered, slow to anger or to melt</option><option value="emotional">emotional: feels strongly, and it shows</option><option value="volatile">volatile: big, sudden mood swings</option></select></label>
+      <p class="hint">How far one remark moves them, how openly they show it, and how often their voice carries a feeling.</p>
+      <div id="attFields">
+        <h3>What moves them</h3>
+        <label>Wins them over <input type="text" name="wins_over" maxlength="300" placeholder="e.g. people who are firm and say plainly what they want"></label>
+        <label>Puts them off <input type="text" name="puts_off" maxlength="300" placeholder="e.g. flattery, being kept waiting"></label>
+        <label>At the start of a chat they feel <select name="attitude_start"><option value="-80">hostile</option><option value="-50">cold</option><option value="-25">annoyed</option><option value="">neutral</option><option value="25">warm</option><option value="50">fond</option><option value="80">devoted</option></select></label>
+        <p class="hint">During a chat {{char}} grows to like or dislike {{user}}, judged by the personality above and these. Both can stay empty.</p>
+      </div>
+      <h3>How they talk</h3>
+      <label>First message <span class="count" data-for="first_mes"></span><textarea name="first_mes" rows="3" maxlength="32000" placeholder="The greeting a new chat starts with."></textarea></label>
+      <label>Example messages <span class="count" data-for="mes_example"></span><textarea name="mes_example" rows="4" maxlength="32000" placeholder="<START>&#10;{{user}}: Hi!&#10;{{char}}: [happy] Oh, hello there!"></textarea></label>
+      <h3>Instructions to the model</h3>
+      <label>System prompt <span class="count" data-for="system_prompt"></span><textarea name="system_prompt" rows="3" maxlength="32000" placeholder="Empty: the server's own. Start with {{original}} to add to it."></textarea></label>
+      <label>Post-history instructions <span class="count" data-for="post_history_instructions"></span><textarea name="post_history_instructions" rows="2" maxlength="32000"></textarea></label>
+      <label>Creator notes <span class="count" data-for="creator_notes"></span><textarea name="creator_notes" rows="2" maxlength="32000" placeholder="For people, not sent to the model."></textarea></label>
+    </div>
+    <div class="foot">
+      <span class="hint note" id="charDlgNote"></span>
+      <button type="button" id="charDlgCopy" class="quiet" title="Save these fields as a new character">Save as a copy</button>
+      <button type="button" id="charDlgCancel">Cancel</button>
+      <button type="submit" id="charDlgSave" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="scenDlg" class="dlg" aria-labelledby="scenDlgTitle">
+  <form method="dialog" id="scenForm" autocomplete="off">
+    <div class="head"><h2 id="scenDlgTitle">Edit scenario</h2><p class="hint"><code>{{char}}</code> and <code>{{user}}</code> are filled in, so one scenario fits any character. Chats already in it use a changed setting or lore from the next reply; Replies and Flags only count when a chat starts.</p></div>
+    <div class="body">
+      <div class="grid">
+        <label>Name <input type="text" name="name" maxlength="100" required placeholder="e.g. A rainy afternoon"></label>
+        <label title="How often the character answers events">Replies <select name="profile"><option value="">The server's default</option><option>quiet</option><option>balanced</option><option>talkative</option></select></label>
+      </div>
+      <label>Setting <span class="count" data-for="setting"></span><textarea name="setting" rows="6" maxlength="8000" placeholder="Where and when the chat happens, and what is going on. For example: Rain drums on the café windows. {{user}} has just come in, soaked."></textarea></label>
+      <label>Flags <input type="text" name="flags" placeholder="comma separated, e.g. weather.rain"></label>
+      <p class="hint">Names set when the chat starts, for client apps and for contexts and actions that depend on them. Most scenarios need none.</p>
+      <h3>Lore</h3>
+      <p class="hint">Facts the character gets only while one of the words comes up in the recent messages.</p>
+      <div id="snLore"></div>
+      <button type="button" class="sm" id="snLoreAdd">Add lore</button>
+    </div>
+    <div class="foot">
+      <span class="hint note" id="scenDlgNote" role="status"></span>
+      <button type="button" id="scenDlgCopy" class="quiet" title="Save these fields as a new scenario">Save as a copy</button>
+      <button type="button" id="scenDlgCancel">Cancel</button>
+      <button type="submit" id="scenDlgSave" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="libDlg" class="dlg" aria-labelledby="libDlgTitle">
+  <form method="dialog">
+    <div class="head"><h2 id="libDlgTitle">Character library</h2>
+      <p class="hint">Ready-made characters, each written for a voice that comes with Parley. Add the ones you like; after that they are yours to edit.</p></div>
+    <div class="body">
+      <div class="find"><input type="search" id="lbFind" placeholder="Find by name, voice or anything about them" aria-label="Find by name, voice or anything about them"></div>
+      <ul class="items" id="lbList"></ul>
+    </div>
+    <div class="foot"><span class="hint note" id="lbNote" role="status"></span><button type="button" id="lbClose" class="primary">Done</button></div>
+  </form>
+</dialog>
+<dialog id="delDlg" class="dlg small" aria-labelledby="delDlgTitle">
+  <form method="dialog">
+    <div class="head"><h2 id="delDlgTitle">Delete?</h2></div>
+    <div class="body"><p id="delDlgText"></p><p class="hint" id="delDlgHint"></p></div>
+    <div class="foot">
+      <button type="button" id="delDlgCancel" autofocus>Cancel</button>
+      <button type="button" id="delDlgGo" class="danger solid">Delete</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="stDlg" class="dlg small" aria-labelledby="stDlgTitle">
+  <form method="dialog">
+    <div class="head"><h2 id="stDlgTitle">Save these settings?</h2></div>
+    <div class="body"><div id="stDlgList"></div><div id="stDlgThen"></div></div>
+    <div class="foot">
+      <button type="button" id="stDlgCancel" autofocus>Cancel</button>
+      <button type="button" id="stDlgGo" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const secs = (ms) => (ms / 1000).toFixed(2) + " s";
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+const CLIENT = { client: "parley-studio", version: "0.1.0" };
+
+const S = {
+  ws: null, ready: false, retry: 0, ping: 0,
+  welcome: null, lists: { characters: [], chats: [], scenarios: [] },
+  chat: null, character: null, scenario: null, state: "idle",      // scenario: the open chat's {id, name}
+  msgs: new Map(),        // message_id -> {el, body, chunks, t0, first}
+  t0: null,               // when the user last asked for a reply
+  wire: [],
+  voices: null,           // {voices, fx, default} from /api/voices
+  models: null,           // the latest `models` frame
+  charCard: null,         // the selected character (full card), for the voice picker
+  voiceSaved: null,       // {id, text}: what the voice box says after a change to that character's voice
+};
+// The audio player (Speak replies): chunks play one after another, like an app's speech queue
+const P = { on: localStorage.getItem("parley.speak") === "1", queue: [], current: null };
+
+/* ---------- helpers ---------- */
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({}, opts.headers, TOKEN ? { Authorization: "Bearer " + TOKEN } : {});
+  let res;
+  try { res = await fetch(path, opts); }
+  catch (e) { throw new Error("Could not reach the server"); }
+  const isJson = (res.headers.get("content-type") || "").includes("json");
+  const data = isJson ? await res.json() : await res.text();
+  if (!res.ok) throw new Error((data && data.error) || data || res.statusText);
+  return data;
+}
+let toastTimer = 0;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  if (t.matches(":popover-open")) t.hidePopover();
+  t.showPopover();                     // again, so it is above a popup opened meanwhile
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.hidePopover(), 6000);
+}
+const fail = (e) => toast(e.message || String(e));
+function wire(dir, obj) {
+  if (obj && (obj.type === "ping" || obj.type === "pong")) return;
+  const line = `${new Date().toLocaleTimeString()} ${dir} ${typeof obj === "string" ? obj : JSON.stringify(obj)}`;
+  S.wire.push(line);
+  if (S.wire.length > 300) S.wire.shift();
+  const pre = $("#wire");
+  if (panelTab === "log") { pre.textContent = S.wire.join("\n"); pre.scrollTop = pre.scrollHeight; }
+}
+function send(obj) {
+  if (!S.ws || S.ws.readyState !== WebSocket.OPEN) { toast("Not connected to the server"); return false; }
+  S.ws.send(JSON.stringify(obj));
+  wire("→", obj);
+  return true;
+}
+const listSplit = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+
+/* ---------- connection ---------- */
+function connect() {
+  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws${TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""}`;
+  const ws = S.ws = new WebSocket(url);
+  setConn("connecting…", "busy");
+  ws.onopen = () => {
+    S.retry = 0;
+    sendHello();
+    clearInterval(S.ping);
+    S.ping = setInterval(() => send({ type: "ping", t: Date.now() }), 10000);   // the server drops silent clients after 30 s
+  };
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    wire("←", msg);
+    try { handle(msg); } catch (e) { console.error(e); }
+  };
+  ws.onclose = () => {
+    clearInterval(S.ping);
+    S.ready = false;
+    if (view === "characters") showCharacters();
+    if (view === "scenarios") showScenarios();
+    if (S.chat) { S.chat = null; setState("idle"); }
+    showActions([]);
+    stopAudio();
+    micReset();
+    setConn("offline", "bad");
+    controls();
+    S.retry = Math.min(S.retry + 1, 5);
+    setTimeout(connect, 1000 * S.retry);
+  };
+}
+function sendHello() {
+  // A second hello switches audio on or off for this connection (the server re-sends welcome and lists).
+  return send({ type: "hello", ...CLIENT, protocol: 2, capabilities: { audio: P.on ? "wav-http" : "none", vision: false, mic: true } });
+}
+// The sidebar's status rows: a coloured dot, and the words for it (folded: only in the tooltip)
+function setStat(sel, text, cls, more) {
+  const el = $(sel), name = el.querySelector("span");
+  el.className = "stat" + (cls ? " " + cls : "");
+  el.querySelector("b").textContent = text;
+  el.title = (name ? name.textContent + ": " : "") + text + (more ? `\n${more}` : "");
+}
+function setConn(text, cls, more) { setStat("#conn", text, cls, more); setStat("#topConn", cls === "ok" ? "" : text, cls, more); }
+function setState(st) {
+  S.state = st;
+  $("#state").textContent = st;
+  $("#state").className = "badge" + (st === "idle" ? "" : st === "thinking" ? " busy" : " ok");
+}
+
+/* ---------- protocol ---------- */
+// The server's feature switches (welcome.features; its .env). Unknown (an older server): on.
+function featureOn(name) { const f = S.welcome && S.welcome.features; return !f || f[name] !== false; }
+const FEATURES = [
+  ["hosted_models", "Hosted chat models", "PARLEY_HOSTED_MODELS"],
+  ["hosted_voices", "Hosted voices", "PARLEY_HOSTED_VOICES"],
+  ["breeze", "Breeze voices", "PARLEY_BREEZE"],
+  ["character_models", "A chat model per character", "PARLEY_CHARACTER_MODELS"],
+  ["tts", "Speech output", "PARLEY_TTS"],
+  ["stt", "Speech input", "PARLEY_STT"],
+  ["summary", "Rolling summary", "PARLEY_SUMMARY"],
+  ["auto_actions", "The model picks actions", "PARLEY_AUTO_ACTIONS"],
+  ["attitude", "Attitude", "PARLEY_ATTITUDE"],
+];
+function handle(msg) {
+  switch (msg.type) {
+    case "welcome":
+      S.welcome = msg; S.ready = true;
+      SN.known.clear();                              // edits made while offline were missed
+      setConn("connected", "ok", `${msg.server} ${msg.version}`);
+      controls(); break;
+    case "lists":
+      S.lists = msg; fillCharacters(); fillScenarios(); pickCreated(); controls();
+      if (view === "characters") loadCharacters();
+      if (view === "scenarios") loadScenarios();
+      break;
+    case "models": showModels(msg); break;
+    case "character":
+      onCharacterFrame(msg.character);
+      if (S.charCard && msg.character.id === S.charCard.id) showCharacter();
+      C.about.set(msg.character.id, msg.character.description || "");
+      if (view === "characters") showCharacters();
+      break;
+    case "scenario":                                 // `lists` follows this and scenario.deleted
+      SN.known.set(msg.scenario.id, msg.scenario);
+      if (S.scenario && S.scenario.id === msg.scenario.id) S.scenario = msg.scenario;
+      break;
+    case "scenario.deleted":
+      SN.known.delete(msg.id);
+      if (S.scenario && S.scenario.id === msg.id) S.scenario = null;
+      break;
+    case "session.started":
+      stopAudio();
+      S.chat = msg.chat_id; S.character = msg.character; S.scenario = msg.scenario || null; S.msgs.clear();
+      $("#transcript").innerHTML = "";
+      showFlags(msg.flags);
+      showActions(msg.actions);
+      fillChats(msg.chat_id);
+      showProfile(msg.profile);
+      showAttitude(msg.attitude);
+      $("#view-chat").classList.remove("setup-open");
+      controls(); $("#sayText").focus(); break;      // a `history` frame follows
+    case "profile": showProfile(msg.profile); break;
+    case "attitude": if (msg.chat_id === S.chat) showAttitude(msg, true); break;
+    case "history": showHistory(msg); break;
+    case "session.ended":
+      if (msg.chat_id === S.chat) { S.chat = null; setState("idle"); stopAudio(); micReset(); showActions([]); controls(); }
+      if (msg.reason) toast(msg.reason);
+      break;
+    case "state": setState(msg.state); break;
+    case "reply.start": replyStart(msg); break;
+    case "reply.chunk": replyChunk(msg); break;
+    case "reply.end": replyEnd(msg); break;
+    case "reply.cancel": replyCancel(msg); break;
+    case "flags": showFlags(msg.flags); break;
+    case "actions": showActions(msg.actions); break;
+    case "action": addLine(`Action: ${msg.name}` + (msg.at_chunk != null ? ` (with chunk ${msg.at_chunk})` : "")); break;
+    case "notice":
+      if (msg.command === "rollback" && S.chat) send({ type: "chat.history" });
+      else if (msg.command === "regenerate") (msg.removed || []).forEach((id) => { const m = S.msgs.get(id); if (m) { m.el.remove(); S.msgs.delete(id); } });
+      else toast(msg.text);
+      break;
+    case "stt.state": showMic(msg); break;
+    case "stt.partial": $("#sayText").placeholder = "… " + msg.text; break;
+    case "stt.final": sttFinal(msg); break;
+    case "error":
+      if (msg.ref === "mic.start" || msg.ref === "mic.audio") micReset();
+      if (ED.waiting && /^character\./.test(msg.ref || "")) { editorError(msg.text); break; }
+      toast(`${msg.text}${msg.code ? " (" + msg.code + ")" : ""}`); break;
+  }
+}
+
+/* ---------- transcript ---------- */
+function emptyNote() { if (!$("#transcript").children.length) $("#transcript").innerHTML = '<p class="empty">Say hello.</p>'; }
+function addEl(cls, who, html) {
+  const box = $("#transcript");
+  const empty = box.querySelector(".empty"); if (empty) empty.remove();
+  const el = document.createElement("div");
+  el.className = "msg " + cls;
+  el.innerHTML = (who ? `<div class="who">${who}</div>` : "") + `<div class="body">${html}</div>`;
+  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+  box.appendChild(el);
+  if (stick) box.scrollTop = box.scrollHeight;
+  return el;
+}
+const scrollDown = () => { const b = $("#transcript"); b.scrollTop = b.scrollHeight; };
+const chunkHtml = (c) => `<span class="chunk${c.audio ? " voiced" : ""}" data-index="${c.index}" title="chunk ${c.index}${c.emotion ? " · " + esc(c.emotion) : ""}${c.duration ? " · " + c.duration.toFixed(2) + " s" : ""}">${c.emotion ? `<span class="badge">${esc(c.emotion)}</span>` : ""}${esc(c.text)}</span>`;
+
+function replyStart(msg) {
+  let m = S.msgs.get(msg.message_id);
+  if (m) { m.body.innerHTML = ""; m.chunks = []; }
+  else {
+    const el = addEl(msg.role === "narrator" ? "char narration" : "char", `<b>${esc(msg.speaker)}</b><span class="meta"></span>`, "");
+    m = { el, body: el.querySelector(".body"), meta: el.querySelector(".meta"), chunks: [] };
+    S.msgs.set(msg.message_id, m);
+  }
+  m.body.classList.add("cursor");
+  if (msg.kind !== "greeting" && S.t0 !== null) { m.t0 = S.t0; S.t0 = null; }
+  if (msg.kind && msg.kind !== "reply") m.meta.textContent = msg.kind;
+  m.played = new Set();
+}
+function replyChunk(msg) {
+  const m = S.msgs.get(msg.message_id); if (!m) return;
+  if (!m.chunks.length && m.t0 !== undefined) {
+    m.first = performance.now() - m.t0;
+    showTiming(m);
+  }
+  m.chunks.push(msg);
+  m.body.insertAdjacentHTML("beforeend", chunkHtml(msg));
+  if (P.on && msg.audio) enqueue(msg, m);
+  scrollDown();
+}
+function showTiming(m) {
+  // Times from pressing Send: first chunk on screen, first audio heard (Speak replies), reply.end
+  if (m.t0 === undefined) return;
+  const parts = [`first chunk ${m.first !== undefined ? secs(m.first) : "…"}`];
+  if (P.on || m.firstAudio !== undefined) parts.push(`first audio ${m.firstAudio !== undefined ? secs(m.firstAudio) : "…"}`);
+  if (m.total !== undefined) parts.push(`total ${secs(m.total)}`, `${m.nchunks} chunk${m.nchunks === 1 ? "" : "s"}`);
+  let text = parts.join(" · ");
+  const t = m.timing;
+  if (t) text += `  (server: text ${t.first_text ?? "–"} s, ${t.first_audio != null ? "audio " + t.first_audio + " s, " : ""}end ${t.total} s)`;
+  $("#timing").textContent = text;
+  m.meta.textContent = parts.join(" · ");
+}
+function replyEnd(msg) {
+  const m = S.msgs.get(msg.message_id); if (!m) return;
+  m.body.classList.remove("cursor");
+  if (m.t0 !== undefined) {
+    m.total = performance.now() - m.t0; m.nchunks = msg.chunks; m.timing = msg.timing;
+    showTiming(m);
+  }
+  scrollDown();                        // the times may have added a line
+}
+function replyCancel(msg) {
+  stopAudio(msg.message_id);
+  const m = S.msgs.get(msg.message_id); if (!m) return;
+  m.body.classList.remove("cursor");
+  if (!m.chunks.length) { m.el.remove(); S.msgs.delete(msg.message_id); return; }
+  m.el.classList.add("cancelled");
+  m.meta.textContent = "interrupted · kept what was heard";
+  if (m.chunks.some((c) => c.audio) && P.on)
+    m.body.querySelectorAll(".chunk").forEach((el) => { if (!m.played.has(Number(el.dataset.index))) el.classList.add("unheard"); });
+  if (m.t0 !== undefined) $("#timing").textContent = "interrupted";
+}
+function addUser(text) { addEl("user", "", esc(text)); scrollDown(); }
+function addLine(text) { addEl("line", "", esc(text)); }
+// {{char}} and {{user}} as the server fills them in, for a line shown before it comes back
+function filled(text) {
+  const names = { char: (S.character || {}).name, user: (S.welcome || {}).user };
+  return text.replace(/\{\{\s*(char|user)\s*\}\}/gi, (all, who) => names[who.toLowerCase()] || all);
+}
+
+function showHistory(h) {
+  // The chat's latest messages (sent after session.started, or asked for with chat.history), as display text
+  if (h.chat_id !== S.chat) return;
+  $("#transcript").innerHTML = ""; S.msgs.clear();
+  if (h.more) addLine("(older messages not shown)");
+  for (const m of h.messages) {
+    if (m.role === "user") addUser(m.text);
+    else if (m.role === "char" || m.role === "narration") {
+      const cut = m.heard_text !== null && m.heard_text !== m.text;
+      const rest = cut && m.text.startsWith(m.heard_text) ? m.text.slice(m.heard_text.length) : null;
+      const html = rest !== null ? `${esc(m.heard_text)}<span class="unheard">${esc(rest)}</span>` : esc(m.text);
+      const cls = (m.role === "narration" ? "char narration" : "char") + (cut ? " cancelled" : "");
+      const el = addEl(cls, `<b>${esc(m.sender)}</b><span class="meta">${cut ? "interrupted · kept what was heard" : ""}</span>`, html);
+      S.msgs.set(m.id, { el, body: el.querySelector(".body"), meta: el.querySelector(".meta"), chunks: [], played: new Set() });
+    } else addLine(m.role === "note" ? m.text : `${m.role}: ${m.text}`);
+  }
+  emptyNote(); scrollDown();
+}
+
+/* ---------- microphone: push-to-talk over the protocol, like any client ---------- */
+// An AudioWorklet copies the microphone's samples (at the device's own rate) to the page; they go
+// out as 16-bit PCM frames about every 50 ms between mic.start (mode ptt) and mic.stop. Int16Array
+// is little-endian on every platform browsers run on, which is what s16le needs.
+const M = { avail: false, ctx: null, stream: null, node: null, on: false, buf: [], len: 0 };
+const TAP = `class Tap extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor("parley-tap", Tap);`;
+async function micOpen() {
+  if (M.ctx) return;
+  if (!navigator.mediaDevices || !window.AudioWorkletNode)
+    throw new Error("This browser can't use the microphone here: open the studio on http://127.0.0.1 or https.");
+  M.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const ctx = new AudioContext();
+  const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
+  await ctx.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+  M.node = new AudioWorkletNode(ctx, "parley-tap");
+  M.node.port.onmessage = (e) => { if (M.on) micCollect(e.data); };
+  const mute = ctx.createGain();
+  mute.gain.value = 0;                     // keeps the tap running without playing the mic back
+  ctx.createMediaStreamSource(M.stream).connect(M.node).connect(mute).connect(ctx.destination);
+  M.ctx = ctx;
+}
+function micCollect(f32) {
+  const out = new Int16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) { const x = Math.max(-1, Math.min(1, f32[i])); out[i] = x < 0 ? x * 32768 : x * 32767; }
+  M.buf.push(out); M.len += out.length;
+  if (M.len >= M.ctx.sampleRate / 20) micFlush();
+}
+function micFlush() {
+  if (!M.len) return;
+  const all = new Int16Array(M.len);
+  let at = 0;
+  for (const b of M.buf) { all.set(b, at); at += b.length; }
+  M.buf = []; M.len = 0;
+  if (S.ws && S.ws.readyState === WebSocket.OPEN) S.ws.send(all.buffer);
+}
+async function micDown(e) {
+  if (e) {
+    e.preventDefault();
+    if (e.pointerId !== undefined) e.currentTarget.setPointerCapture(e.pointerId);   // moving off the button doesn't end it
+  }
+  if (M.on || !S.chat || !M.avail) return;
+  M.on = true;                             // set first: a quick release while the mic opens still counts
+  try { await micOpen(); }
+  catch (err) { M.on = false; toast(err.message || String(err)); return; }
+  if (M.ctx.state === "suspended") await M.ctx.resume();
+  if (!M.on) return;                       // released while the microphone was opening
+  M.buf = []; M.len = 0;
+  send({ type: "mic.start", rate: M.ctx.sampleRate, channels: 1, format: "s16le", mode: "ptt", barge_in: true });
+  $("#micBtn").classList.add("rec");
+  $("#micBtn").textContent = "Listening…";
+}
+function micUp() {
+  if (!M.on) return;
+  M.on = false;
+  if (!$("#micBtn").classList.contains("rec")) return;
+  micFlush();
+  send({ type: "mic.stop" });
+  micReset();
+  $("#sayText").placeholder = "Transcribing…";
+}
+function micReset() {
+  M.on = false; M.buf = []; M.len = 0;
+  const b = $("#micBtn");
+  b.classList.remove("rec", "hears");
+  b.textContent = "Hold to talk";
+}
+function showMic(st) { $("#micBtn").classList.toggle("hears", !!(st.listening && st.speaking)); }
+function sttFinal(f) {
+  $("#sayText").placeholder = "Say something…";
+  if (f.accepted) {
+    S.t0 = performance.now();
+    addUser(f.text);
+    $("#timing").textContent = "thinking…";
+  } else toast(`Not sent (${f.reason})${f.text ? ": " + f.text : ""}`);
+}
+function micInfo(stt) {
+  M.avail = !!stt && (stt.state === "ready" || stt.state === "loading");
+  const off = !stt || stt.state === "off";
+  setStat("#mic", off ? "off" : stt.state, off ? "" : M.avail ? (stt.state === "ready" ? "ok" : "busy") : "bad",
+    stt ? `${stt.backend}${stt.model ? " " + stt.model : ""}${stt.detail ? " · " + stt.detail : ""}` : "");
+  controls();
+}
+
+/* ---------- models ---------- */
+const PROVIDER_LABELS = { openai: "OpenAI", anthropic: "Anthropic", gemini: "Google Gemini", moonshot: "Moonshot (Kimi)",
+                          openrouter: "OpenRouter", ollama: "Ollama", custom: "Custom endpoint" };
+function showLlm() {
+  // One row for the LLM server and the model in it: whichever of the two is the problem
+  const m = S.models, l = S.info && S.info.llm;
+  if (l && !l.reachable) return setStat("#llm", "offline", "bad", `${l.url}: ${l.detail}`);
+  if (!m) return setStat("#llm", l ? "ready" : "…", l ? "ok" : "");
+  const pct = m.progress != null ? " " + Math.round(m.progress * 100) + "%" : "", choice = m.selected || m.current;
+  const paused = m.hold && m.status !== "loaded";     // a hosted model answers through the hold
+  setStat("#llm", paused ? "paused" : { loaded: "ready", loading: "loading" + pct, failed: "failed", none: "none" }[m.status] || m.status,
+    m.status === "loaded" ? "ok" : m.status === "loading" || m.hold ? "busy" : "bad",
+    m.error || (l && l.backend === "fake" ? "Fake backend: canned replies" : m.current ? `${m.current}${m.current !== choice ? " (a character's own model)" : ""} (default ${m.default || "none"})` : ""));
+}
+function showModels(m) {
+  // The server-wide model: picking one here switches it for every client (and interrupts replies)
+  const before = S.models;
+  S.models = m;
+  const sel = $("#modelSel"), items = (m.items || []).slice();
+  if (m.current && !items.some((i) => i.id === m.current)) items.unshift({ id: m.current, size_gb: null, status: m.status });
+  // Hosted models ("<provider>:<model>", `hosted: true`) are grouped by provider and shown without the prefix.
+  // While the GPU is held only hosted models off this machine's GPU (status "loaded") can be picked.
+  const pickable = (i) => !m.hold || (i.hosted && i.status === "loaded");
+  const option = (i, text) => `<option value="${esc(i.id)}"${pickable(i) ? "" : " disabled"}>${esc(text)}${i.size_gb != null ? " · " + i.size_gb.toFixed(1) + " GB" : ""}${i.status === "failed" ? " · failed" : ""}</option>`;
+  const local = items.filter((i) => !i.hosted), hosted = items.filter((i) => i.hosted);
+  const groups = [];
+  for (const i of hosted) {
+    let g = groups.find((x) => x.provider === i.provider);
+    if (!g) groups.push(g = { provider: i.provider, items: [] });
+    g.items.push(i);
+  }
+  sel.innerHTML = (m.current ? "" : `<option value="">${m.hold ? "Paused" : "No model"}</option>`)
+    + (hosted.length ? (local.length ? `<optgroup label="Local">${local.map((i) => option(i, i.id)).join("")}</optgroup>` : "")
+       + groups.map((g) => `<optgroup label="${esc(PROVIDER_LABELS[g.provider] || g.provider)}">${g.items.map((i) => option(i, i.id.slice(i.id.indexOf(":") + 1))).join("")}</optgroup>`).join("")
+       : local.map((i) => option(i, i.id)).join(""));
+  const choice = m.selected || m.current;
+  if (choice && !items.some((i) => i.id === choice)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(choice)}">${esc(choice)}</option>`);
+  sel.value = choice || "";
+  sel.title = `Model: the server's model, for every character without a chat model of its own (set in the character popup)`
+    + (m.current && m.current !== choice ? `. In use now: ${m.current}, a character's own.` : "");
+  const usable = items.filter(pickable).length;
+  sel.disabled = (items.length < 2 && !!m.current) || (!!m.hold && usable < (m.current ? 2 : 1));
+  const goesOn = m.hold && m.status === "loaded";     // a hosted model answers through the hold
+  showLlm();
+  // A GPU hold: another job (voice training, say) has the GPU, and the model comes back by itself when it ends
+  const note = $("#holdNote");
+  note.hidden = !m.hold;
+  note.innerHTML = !m.hold ? "" : `<b>${esc(m.hold.reason || `The GPU is lent to ${m.hold.by}`)}.</b> `
+    + (goesOn ? `The models on this machine are paused. Replies go on with ${esc(m.current)}.` : "Chat replies are paused, and come back by themselves when it ends.")
+    + (m.hold.by === "trainer" ? ` <a href="#voices">Voices</a> shows its progress.` : "");
+  controls();
+  if (before && !before.hold !== !m.hold) {      // the voice service pauses and comes back with it
+    loadInfo();
+    if (view === "tools") loadSpeechTools();
+    if (view === "status") refreshServices();
+  }
+  if (m.status === "failed" && m.error && (!before || before.status !== "failed")) toast(m.error);
+}
+
+/* ---------- speech: play chunks in order and report playback, like an app ---------- */
+const audioUrl = (path) => path + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : "");
+function enqueue(chunk, m) {
+  const audio = new Audio();
+  audio.preload = "auto";            // fetches while the chunk before it plays
+  audio.src = audioUrl(chunk.audio);
+  P.queue.push({ message_id: chunk.message_id, index: chunk.index, audio, m, done: false });
+  playNext();
+}
+function report(item, state) {
+  send({ type: "playback", message_id: item.message_id, chunk: item.index, state, t: Math.round(item.audio.currentTime * 1000) / 1000 });
+}
+function chunkEl(item) { return item.m.body.querySelector(`.chunk[data-index="${item.index}"]`); }
+function playNext() {
+  if (P.current || !P.queue.length) return;
+  const item = P.current = P.queue.shift();
+  const finish = (state) => {
+    if (item.done) return;
+    item.done = true;
+    report(item, state);
+    const el = chunkEl(item); if (el) el.classList.remove("playing");
+    if (P.current === item) P.current = null;
+    playNext();
+  };
+  item.audio.onplaying = () => {
+    if (item.started) return;
+    item.started = true;
+    item.m.played.add(item.index);
+    report(item, "started");
+    const el = chunkEl(item); if (el) el.classList.add("playing");
+    if (item.m.firstAudio === undefined && item.m.t0 !== undefined) { item.m.firstAudio = performance.now() - item.m.t0; showTiming(item.m); }
+  };
+  item.audio.onended = () => finish("finished");
+  item.audio.onerror = () => finish("skipped");
+  item.audio.play().catch((e) => {
+    if (e && e.name === "NotAllowedError") toast("The browser blocked audio: click the page once, then try again.");
+    finish("skipped");
+  });
+}
+function stopAudio(messageId) {
+  // reply.cancel (or a new session): stop and drop that reply's audio. No reports: the server
+  // has already settled what was heard.
+  const hit = (item) => messageId === undefined || item.message_id === messageId;
+  for (const item of P.queue.filter(hit)) { item.done = true; item.audio.removeAttribute("src"); }
+  P.queue = P.queue.filter((item) => !hit(item));
+  const cur = P.current;
+  if (cur && hit(cur)) {
+    cur.done = true; cur.audio.pause();
+    const el = chunkEl(cur); if (el) el.classList.remove("playing");
+    P.current = null;
+  }
+  playNext();
+}
+function setSpeak(on) {
+  P.on = on;
+  localStorage.setItem("parley.speak", on ? "1" : "0");
+  $("#speakToggle").checked = on;
+  if (!on) stopAudio();
+  if (S.ws && S.ws.readyState === WebSocket.OPEN) sendHello();
+  if (on && !S.voices) loadVoices();
+}
+
+async function loadVoices() {
+  try { S.voices = await api("/api/voices"); }
+  catch (e) { S.voices = null; $("#voiceHint").textContent = `Voices unavailable: ${e.message}`; }
+  showVoice();
+  const v = S.voices || { voices: [], fx: [], default: "" };
+  voiceOptions($("#tryVoice"), v.voices.map((n) => ({ id: n, label: n })), $("#tryVoice").value, v.default ? `Default (${v.default})` : "Default (the voice service's)");
+  voiceOptions($("#tryFx"), v.fx.map((x) => ({ id: x.id, label: x.label })), $("#tryFx").value, "None");
+}
+async function reloadVoices() {
+  // The list is otherwise loaded once; voices made in the Voice Studio meanwhile only show up after this
+  const btn = $("#voiceReload");
+  btn.disabled = true;
+  await loadVoices();
+  btn.disabled = false;
+  if (S.voices) $("#voiceHint").textContent = `Voice list reloaded: ${S.voices.voices.length} voice${S.voices.voices.length === 1 ? "" : "s"}.`;
+}
+function voiceOptions(sel, items, current, first) {
+  const list = items.slice();
+  if (current && !list.some((v) => v.id === current)) list.push({ id: current, label: current + " (not in the voice list)" });
+  sel.innerHTML = `<option value="">${esc(first)}</option>` + list.map((v) => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join("");
+  sel.value = current || "";
+}
+function showVoice() {
+  const c = S.charCard;
+  const p = (c && c.card.extensions && c.card.extensions.parley) || {};
+  const v = S.voices || { voices: [], fx: [], default: "" };
+  voiceOptions($("#voiceSel"), v.voices.map((n) => ({ id: n, label: n })), p.voice || "", v.default ? `Default (${v.default})` : "Default (the voice service's)");
+  voiceOptions($("#fxSel"), v.fx.map((f) => ({ id: f.id, label: f.label })), p.fx || "", "None");
+  $("#rateIn").value = p.rate ?? ""; $("#pitchIn").value = p.pitch ?? ""; $("#volumeIn").value = p.volume ?? "";
+  for (const id of ["#voiceSel", "#fxSel", "#rateIn", "#pitchIn", "#volumeIn"]) $(id).disabled = !c;
+  if (S.voices) $("#voiceHint").textContent = !c ? "" : S.voiceSaved && S.voiceSaved.id === c.id ? S.voiceSaved.text : "A change is used from the next reply.";
+}
+async function saveVoice() {
+  const c = S.charCard; if (!c) return;
+  const num = (sel) => { const x = $(sel).value.trim(); return x === "" ? null : Number(x); };
+  const body = { parley: { voice: $("#voiceSel").value || null, fx: $("#fxSel").value || null,
+                           rate: num("#rateIn"), pitch: num("#pitchIn"), volume: num("#volumeIn") } };
+  try {
+    S.charCard = await api("/api/characters/" + c.id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // Kept, because the `character` frame that follows draws this box again
+    S.voiceSaved = { id: c.id, text: `Saved: ${body.parley.voice || "default voice"}. Used from the next reply.` };
+    showVoice();
+  } catch (e) { fail(e); showVoice(); }
+}
+
+/* ---------- characters and chats ---------- */
+function fillCharacters() {
+  const sel = $("#charSel"), keep = sel.value || (S.character ? String(S.character.id) : "");
+  sel.innerHTML = S.lists.characters.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")
+    || '<option value="">No characters</option>';
+  if (S.lists.characters.some((c) => String(c.id) === keep)) sel.value = keep;
+  fillChats();
+  showCharacter();
+}
+function fillChats(selectId) {
+  const sel = $("#chatSel"), keep = selectId ?? S.chat ?? sel.value, cid = Number($("#charSel").value);
+  const chats = S.lists.chats.filter((c) => c.character_id === cid);
+  sel.innerHTML = '<option value="new">New chat</option>' + chats.map((c) =>
+    `<option value="${c.id}">${esc(c.title || "Chat " + c.id)} · ${c.id === S.chat ? "open" : c.messages + " message" + (c.messages === 1 ? "" : "s")}</option>`).join("");
+  sel.value = chats.some((c) => String(c.id) === String(keep)) ? String(keep) : "new";
+}
+function fillScenarios() {
+  const sel = $("#scenSel"), keep = sel.value;
+  sel.innerHTML = '<option value="">None</option>' + (S.lists.scenarios || []).map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+  if ((S.lists.scenarios || []).some((s) => String(s.id) === keep)) sel.value = keep;
+}
+function showProfile(profile) { if (profile) $("#profileSel").value = profile; }
+const ATT_TONE = { hostile: "bad", cold: "bad", annoyed: "busy", neutral: "", warm: "ok", fond: "ok", devoted: "ok" };
+const ATT_WORD = { annoyed: "with", fond: "of", devoted: "to" };       // the others are "toward you"
+function showAttitude(a, live) {
+  $("#attBox").hidden = $("#mood").hidden = !a;
+  if (!a) return;
+  const signed = (n) => (n > 0 ? "+" : "") + n;
+  $("#mood").className = "mood " + (ATT_TONE[a.level] || "");
+  $("#moodText").innerHTML = `<span class="who">${esc((S.character || {}).name || "The character")} is </span>${a.level} ${ATT_WORD[a.level] || "toward"} you`;
+  $("#moodMouth").setAttribute("d", `M8.2 ${15 - a.score / 60}Q12 ${15 + a.score / 22} 15.8 ${15 - a.score / 60}`);      // a smile, a flat line or a frown
+  $("#moodBar").style.left = 50 + Math.min(a.score, 0) / 2 + "%"; $("#moodBar").style.right = 50 - Math.max(a.score, 0) / 2 + "%";
+  $("#moodWhy").textContent = a.why && a.change ? `${a.why} (${signed(a.change)})` : "";
+  $("#attLevel").innerHTML = badge(a.level, ATT_TONE[a.level]);
+  $("#attScore").value = a.score;
+  $("#attWhy").textContent = a.why && a.change ? `Last change: ${a.why} (${signed(a.change)})` : "It changes with how you treat them, and stays with this chat.";
+  if (live && Math.abs(a.change) >= 8) addEl("line", "", `${a.change > 0 ? "Warmer" : "Cooler"}: ${esc(a.why)}`);     // small steps show only here
+}
+async function showCharacter() {
+  const id = $("#charSel").value;
+  if (!id) { S.charCard = null; showVoice(); $("#charName").textContent = "No character"; $("#charTags").innerHTML = ""; $("#charInfo").textContent = "Make a character, or import a Character Card (V2/V3, PNG or JSON), to begin."; return; }
+  try {
+    const c = await api("/api/characters/" + id);
+    if ($("#charSel").value !== id) return;
+    S.charCard = c; showVoice();
+    $("#charName").textContent = c.name;
+    $("#charTags").innerHTML = tagsHtml(c.tags || []);
+    const about = (c.card.description || "").replace(/\{\{char\}\}/gi, c.name);
+    $("#charInfo").textContent = (about.length > 220 ? about.slice(0, 220).replace(/\s+\S*$/, "") + "…" : about);
+  } catch (e) { $("#charInfo").textContent = ""; }
+}
+async function importCard(file) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  try {
+    const c = await api("/api/characters", { method: "POST", body: form });
+    toast(`Imported ${c.name}`);
+    $("#charSel").value = String(c.id);
+    fillChats(); showCharacter();
+  } catch (e) { fail(e); }
+}
+async function exportCard(id) {
+  if (!id) return;
+  try {
+    const card = await api("/api/characters/" + id + "/export");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(card, null, 2) + "\n"], { type: "application/json" }));
+    a.download = (card.data.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim() || "character") + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast(`Exported ${card.data.name}`);
+  } catch (e) { fail(e); }
+}
+/* ---------- the Characters page ---------- */
+// The same popups as the Chat page's buttons, for any character in the list
+const C = { about: new Map(), html: "" };      // about: character id -> the start of its description
+async function loadCharacters() {
+  showCharacters();
+  try {
+    const d = await api("/api/characters");
+    C.about = new Map(d.characters.map((c) => [c.id, c.description || ""]));
+    showCharacters();
+  } catch (e) { fail(e); }
+}
+// The first 200 characters, which is also all that the characters list gives of a description
+const startOf = (t) => t.length < 200 ? t : t.slice(0, 200).replace(/\s+\S*$/, "").replace(/[.,;:]$/, "") + "…";
+// What a card in a list says: the heading has the name already, so it starts with who they are
+const aboutOf = (text, name) => startOf(text.replace(/^\s*\{\{char\}\} is an?\b/i, (m) => m.endsWith("n") ? "An" : "A").replace(/\nWork: /, " ").replace(/\{\{char\}\}/gi, name));
+const tagsHtml = (list) => { list = list.filter(Boolean); return list.length ? `<div class="tags">${list.map((t) => `<span class="badge">${esc(t)}</span>`).join("")}</div>` : ""; };
+/* The library (GET /api/library): default characters to add from. Listen speaks the start of their greeting. */
+const LB = { items: [], audio: null, playing: null };
+async function openLibrary() {
+  try { LB.items = (await api("/api/library")).characters; } catch (e) { return fail(e); }
+  $("#lbFind").value = ""; showLibrary(); $("#libDlg").showModal();
+}
+function showLibrary() {
+  const find = $("#lbFind").value.trim().toLowerCase(), speaks = !!(S.info && S.info.voice && S.info.voice.reachable);
+  const about = (c) => c.description.replace(/\{\{char\}\}/gi, c.name);
+  const list = LB.items.filter((c) => [c.name, c.voice, c.temperament, about(c)].some((t) => String(t || "").toLowerCase().includes(find)));
+  $("#lbList").innerHTML = list.map((c) => `<li class="item"><h3>${esc(c.name)}</h3><p>${esc(aboutOf(c.description, c.name))}</p>${tagsHtml([c.temperament])}
+    <div class="row">${speaks ? `<button type="button" class="sm" data-act="listen" data-id="${esc(c.id)}">${LB.playing === c.id ? "Stop" : "Listen"}</button>` : ""}
+      <button type="button" class="sm" data-act="add" data-id="${esc(c.id)}"${c.added ? " disabled" : ""}>${c.added ? "Added" : "Add"}</button></div></li>`).join("")
+    || `<li class="empty">Nobody in the library matches that.</li>`;
+  $("#lbNote").textContent = `${LB.items.filter((c) => c.added).length} of ${LB.items.length} added`;
+}
+function stopListening() { if (LB.audio) LB.audio.pause(); LB.audio = LB.playing = null; }
+function listenTo(c) {
+  const again = LB.playing === c.id;
+  stopListening();
+  if (!again) {
+    const q = new URLSearchParams({ text: c.first_mes, voice: c.voice || "" });
+    if (TOKEN) q.set("token", TOKEN);
+    const audio = LB.audio = new Audio("/voice/tts?" + q);
+    LB.playing = c.id;
+    const over = () => { if (LB.audio === audio) { stopListening(); showLibrary(); } };
+    audio.onended = over;
+    audio.play().catch(() => { if (LB.audio === audio) toast("The voice service couldn't speak that."); over(); });
+  }
+  showLibrary();
+}
+async function onLibraryButton(e) {
+  const b = e.target.closest("button[data-act]"), c = b && LB.items.find((x) => x.id === b.dataset.id);
+  if (!c) return;
+  if (b.dataset.act === "listen") return listenTo(c);
+  b.disabled = true;
+  try { await api("/api/library/" + encodeURIComponent(c.id), { method: "POST" }); c.added = true; toast(`Added ${c.name}`); loadCharacters(); } catch (err) { fail(err); }
+  showLibrary();
+}
+function showCount(sel, n) { $(sel).hidden = !n; $(sel).textContent = n; }
+function showCharacters() {
+  const all = S.lists.characters, find = $("#chFind").value.trim().toLowerCase();
+  const list = all.filter((c) => [c.name, ...(c.tags || [])].some((t) => String(t).toLowerCase().includes(find)));
+  showCount("#chCount", all.length);
+  $("#chNew").disabled = !S.ready;
+  const html = list.map((c) => {
+    const chats = S.lists.chats.filter((x) => x.character_id === c.id).length;
+    const about = aboutOf(C.about.get(c.id) || "", c.name);
+    return `<li class="item" data-id="${c.id}"><h3>${esc(c.name)}</h3><p>${esc(about)}</p>`
+      + tagsHtml([chats ? `${chats} chat${chats === 1 ? "" : "s"}` : "", ...(c.tags || [])])
+      + `<div class="row"><button class="sm" data-do="chat">Chat</button><button class="sm" data-do="edit"${S.ready ? "" : " disabled"}>Edit</button>`
+      + `<button class="sm" data-do="export">Export</button><span class="grow"></span><button class="sm quiet danger" data-do="delete">Delete</button></div></li>`;
+  }).join("") || `<li class="empty">${all.length ? "No character has that name or tag." : S.ready ? "No characters yet. Make one with New character, or import a card." : "Connecting…"}</li>`;
+  if (html !== C.html) $("#chList").innerHTML = C.html = html;      // unchanged: the buttons keep the focus
+}
+function onCharacterButton(e) {
+  const b = e.target.closest("button[data-do]");
+  if (!b) return;
+  const id = Number(b.closest("li").dataset.id);
+  if (b.dataset.do === "edit") openEditor("edit", id);
+  else if (b.dataset.do === "export") exportCard(id);
+  else if (b.dataset.do === "delete") deleteCharacter(id);
+  else { pickCharacter(id); location.hash = "#chat"; }
+}
+function pickCharacter(id) { $("#charSel").value = String(id); fillChats(); showCharacter(); controls(); }
+
+/* ---------- the character editor and the delete popup ---------- */
+const CARD_FIELDS = ["description", "personality", "scenario", "first_mes", "mes_example", "system_prompt", "post_history_instructions", "creator_notes"];
+// What New opens with: a working character to edit, not empty boxes. System prompt and Post-history
+// instructions start with {{original}}, where the server puts its own text (the speech-only rules and
+// the emotion tags); the tags used here are the server's default ones.
+const NEW_VOICE = "Claribel Dervla";       // an XTTS-v2 speaker; used when the voice list has it
+const STARTER = {
+  name: "New character",
+  tags: [],
+  description: [
+    "{{char}} is a 27-year-old woman who works as a freelance photographer in the city.",
+    "Looks: shoulder-length dark hair, warm brown eyes, an easy smile; usually in jeans and an oversized shirt.",
+    "Background: grew up in a small coastal town and moved to the city after art school. Lives alone with a stubborn cat.",
+    "Likes: late nights, good coffee, old films, honest compliments, being teased back.",
+    "Dislikes: being rushed, small talk, people who don't listen.",
+    "With {{user}}: they met a few weeks ago and are fast becoming friends. {{char}} is curious about {{user}} and enjoys the company.",
+  ].join("\n"),
+  personality: "warm, playful, curious, a little teasing, confident on the surface, easily flustered by sincere compliments, honest and direct",
+  scenario: "Late afternoon at {{char}}'s photo studio. {{user}} has dropped by for the first time to see the new prints. "
+    + "Music is playing, the light through the big windows is turning gold, and {{char}} has just made two cups of coffee.",
+  first_mes: "[happy] Hey, you made it! Come in, mind the tripods. [playful] I was starting to think you'd gotten lost.",
+  mes_example: [
+    "<START>", "{{user}}: These photos are amazing.", "{{char}}: [surprised] Really? [tender] Thank you. That one took me three cold mornings.",
+    "<START>", "{{user}}: So what do you do for fun?", "{{char}}: [happy] Wander around with a camera and call it work. [laughing] It's a great excuse to stare at strangers.",
+    "<START>", "{{user}}: Sorry I'm late.", "{{char}}: [worried] I was starting to wonder. [tender] You're here now, that's what matters. Come sit down, the coffee's still hot.",
+  ].join("\n"),
+  system_prompt: "{{original}}\n\n"
+    + "{{char}} and {{user}} are together in the same room and can see each other. Play {{char}} as a real person in the scene, "
+    + "with moods, wants and limits of {{char}}'s own, reacting to what {{user}} says and does the way {{char}} really would. "
+    + "Notes in parentheses tell {{char}} what is happening in the room: react to them out loud. Everything {{char}} writes is spoken, "
+    + "so never describe actions or the scene, in parentheses or otherwise.\n"
+    + "Follow {{user}}'s lead on where the conversation goes, and keep {{char}} true to {{char}}'s personality.",
+  post_history_instructions: "{{original}} Respond to what {{user}} just said or did, stay in the moment, and don't repeat earlier lines.",
+  creator_notes: "",
+};
+function starterVoice() {
+  const list = S.voices && S.voices.voices;
+  return !list || list.includes(NEW_VOICE) ? NEW_VOICE : "";
+}
+const ED = { mode: null, id: null, waiting: null, original: null, pick: null, discardAt: 0 };   // waiting: get | save | create
+const fld = (name) => $("#charForm").elements.namedItem(name);
+function charDlgNote(text, bad) { const n = $("#charDlgNote"); n.textContent = text || ""; n.style.color = bad ? "var(--rec)" : ""; }
+function setFormEnabled(on) { for (const el of $("#charForm").elements) if (el.id !== "charDlgCancel") el.disabled = !on; }
+function countChars(form = $("#charForm")) {
+  form.querySelectorAll(".count").forEach((el) => { const n = form.elements.namedItem(el.dataset.for).value.length; el.textContent = n ? `${n.toLocaleString()} characters` : ""; });
+}
+function fillCharForm(c) {
+  fld("name").value = c.name || "";
+  fld("tags").value = (c.tags || []).join(", ");
+  for (const k of CARD_FIELDS) fld(k).value = c[k] || "";
+  const v = S.voices || { voices: [], default: "" };
+  voiceOptions(fld("voice"), v.voices.map((n) => ({ id: n, label: n })), (c.voice && c.voice.voice) || "",
+    v.default ? `Default (${v.default})` : "Default (the voice service's)");
+  const a = c.attitude || {}, start = a.attitude_start ?? "", sel = fld("attitude_start");
+  fld("wins_over").value = a.wins_over || ""; fld("puts_off").value = a.puts_off || "";
+  sel.querySelectorAll("[data-own]").forEach((o) => o.remove());
+  if (start !== "" && ![...sel.options].some((o) => o.value === String(start))) sel.insertAdjacentHTML("beforeend", `<option value="${esc(start)}" data-own>${esc(start)} (set elsewhere)</option>`);
+  sel.value = start;
+  $("#attFields").hidden = !featureOn("attitude");                          // PARLEY_ATTITUDE=off
+  fld("temperament").value = c.temperament || "";
+  charModelOptions(c.model || "");
+  fld("model").closest("label").hidden = !featureOn("character_models");   // PARLEY_CHARACTER_MODELS=off
+  countChars();
+}
+function charModelOptions(current) {
+  const m = S.models || { items: [] }, sel = fld("model"), choice = m.selected || m.current;
+  const opt = (i, text) => `<option value="${esc(i.id)}">${esc(text)}</option>`;
+  const local = (m.items || []).filter((i) => !i.hosted), hosted = (m.items || []).filter((i) => i.hosted);
+  const providers = [...new Set(hosted.map((i) => i.provider))];
+  let html = `<option value="">The server's model${choice ? " (" + esc(choice) + ")" : ""}</option>`
+    + (hosted.length ? `<optgroup label="Local">${local.map((i) => opt(i, i.id)).join("")}</optgroup>`
+       + providers.map((p) => `<optgroup label="${esc(PROVIDER_LABELS[p] || p)} (the chat leaves this machine)">${hosted.filter((i) => i.provider === p)
+         .map((i) => opt(i, i.id.slice(i.id.indexOf(":") + 1))).join("")}</optgroup>`).join("")
+       : local.map((i) => opt(i, i.id)).join(""));
+  if (current && !(m.items || []).some((i) => i.id === current)) html += `<option value="${esc(current)}">${esc(current)} (not in the model list)</option>`;
+  sel.innerHTML = html;
+  sel.value = current;
+}
+function readCharForm() {
+  const out = { name: fld("name").value.trim(), tags: fld("tags").value.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 50) };
+  for (const k of CARD_FIELDS) out[k] = fld(k).value;
+  out.voice = { voice: fld("voice").value || null };
+  out.model = fld("model").value || null;
+  out.temperament = fld("temperament").value || null;
+  out.attitude = attitudeOf({ wins_over: fld("wins_over").value.trim(), puts_off: fld("puts_off").value.trim(), attitude_start: fld("attitude_start").value });
+  return out;
+}
+function attitudeOf(a) {
+  a = a || {};
+  return { wins_over: a.wins_over || null, puts_off: a.puts_off || null, attitude_start: (a.attitude_start ?? "") === "" ? null : Number(a.attitude_start) };
+}
+function changedFields(now) {
+  if (!ED.original) return now;
+  const out = {};
+  for (const [k, v] of Object.entries(now)) {
+    const was = k === "tags" ? (ED.original.tags || []).join(",") : k === "voice" ? ((ED.original.voice || {}).voice || null)
+      : k === "model" || k === "temperament" ? (ED.original[k] || null) : k === "attitude" ? JSON.stringify(attitudeOf(ED.original.attitude)) : (ED.original[k] || "");
+    if ((k === "tags" ? v.join(",") : k === "voice" ? v.voice : k === "attitude" ? JSON.stringify(v) : v) !== was) out[k] = v;
+  }
+  return out;
+}
+async function openEditor(mode, id) {
+  if (!S.ready) return toast("Not connected to the server yet");
+  if (mode === "edit" && !id) return toast("Pick a character first");
+  if (!S.voices && S.info && S.info.voice && S.info.voice.reachable) await loadVoices();   // for the voice picker
+  Object.assign(ED, { mode, id: mode === "edit" ? id : null, original: null, discardAt: 0 });
+  $("#charDlgTitle").textContent = mode === "edit" ? "Edit character" : "New character";
+  $("#charDlgCopy").hidden = mode !== "edit";
+  $("#charDlgSave").textContent = mode === "edit" ? "Save" : "Create";
+  if (mode === "edit") {
+    fillCharForm({});
+    ED.waiting = "get"; charDlgNote("Loading…"); setFormEnabled(false); send({ type: "character.get", id });
+  } else {
+    ED.original = Object.assign({}, STARTER, { voice: { voice: starterVoice() || null }, model: null });
+    fillCharForm(ED.original);
+    ED.waiting = null; charDlgNote("Starter text: change what you like. Delete a field's text to leave it out."); setFormEnabled(true);
+  }
+  $("#charDlg").showModal();
+  if (mode === "new") { fld("name").focus(); fld("name").select(); }
+}
+function saveCharacter(asCopy) {
+  const now = readCharForm();
+  if (!now.name) { charDlgNote("Give the character a name.", true); fld("name").focus(); return; }
+  if (!now.voice.voice) delete now.voice;   // nothing picked: the card keeps no voice (a copy keeps its own)
+  if (!now.model && ED.mode !== "edit") delete now.model;   // a new card: the server's model (a copy keeps its own)
+  if (ED.mode === "edit" && !asCopy) {
+    const fields = changedFields(now);
+    if (!now.voice && (ED.original.voice || {}).voice) fields.voice = { voice: null };   // picked Default
+    if (!Object.keys(fields).length) { $("#charDlg").close(); return; }
+    ED.waiting = "save"; charDlgNote("Saving…");
+    if (!send({ type: "character.update", id: ED.id, fields })) return editorError("Not connected to the server");
+  } else {
+    if (asCopy && ED.original && now.name === ED.original.name) now.name += " (copy)";
+    ED.waiting = "create"; charDlgNote("Creating…");
+    const msg = asCopy ? { type: "character.create", copy_from: ED.id, fields: now } : { type: "character.create", fields: now };
+    if (!send(msg)) return editorError("Not connected to the server");
+  }
+  setFormEnabled(false);
+}
+function editorError(text) { ED.waiting = null; setFormEnabled(true); charDlgNote(text, true); }
+function onCharacterFrame(c) {
+  if (!ED.waiting) return;
+  if (ED.waiting === "get" && c.id === ED.id) {
+    ED.waiting = null; ED.original = c; fillCharForm(c); charDlgNote(""); setFormEnabled(true); fld("name").focus();
+  } else if (ED.waiting === "save" && c.id === ED.id) {
+    if (S.charCard && S.charCard.id === c.id) showCharacter();
+    ED.waiting = null; $("#charDlg").close(); toast(`Saved ${c.name}`);
+  } else if (ED.waiting === "create") {
+    ED.waiting = null; $("#charDlg").close(); toast(`Created ${c.name}`);
+    ED.pick = c.id; pickCreated();          // `lists`, with the new name, may come before or after this
+  }
+}
+function pickCreated() {
+  if (ED.pick == null || ![...$("#charSel").options].some((o) => o.value === String(ED.pick))) return;
+  pickCharacter(ED.pick); ED.pick = null;
+}
+function closeEditor(e) {
+  // Unsaved edits need a second Cancel (or Esc) within 4 s, so a slip doesn't lose them
+  const dirty = !ED.waiting && !!ED.original && Object.keys(changedFields(readCharForm())).length > 0;
+  if (dirty && Date.now() - ED.discardAt > 4000) {
+    if (e) e.preventDefault();
+    ED.discardAt = Date.now();
+    charDlgNote("There are unsaved changes: press Cancel again to throw them away.", true);
+    return;
+  }
+  $("#charDlg").close();
+}
+function deleteCharacter(id) {
+  const ch = S.lists.characters.find((c) => c.id === id);
+  if (!ch) return;
+  const name = ch.name;
+  const n = (S.lists.chats || []).filter((c) => c.character_id === id).length;
+  confirmDelete(name, "/api/characters/" + id,
+    n === 0 ? `${name}'s card will be deleted for good. There are no chats with them.`
+      : `${name} and ${n === 1 ? "their one chat" : `all ${n} of their chats`} will be deleted for good.`,
+    "This can't be undone. Open chats with this character end first.");
+}
+function confirmDelete(name, path, text, hint) {
+  $("#delDlgTitle").textContent = `Delete ${name}?`;
+  $("#delDlgText").textContent = text;
+  $("#delDlgText").style.color = "";
+  $("#delDlgHint").textContent = hint;
+  $("#delDlgGo").disabled = false;
+  $("#delDlgGo").onclick = async () => {
+    $("#delDlgGo").disabled = true;
+    try { await api(path, { method: "DELETE" }); $("#delDlg").close(); toast(`Deleted ${name}`); }
+    catch (e) { $("#delDlgText").textContent = e.message; $("#delDlgText").style.color = "var(--rec)"; $("#delDlgGo").disabled = false; }
+  };
+  $("#delDlg").showModal();
+  $("#delDlgCancel").focus();
+}
+
+/* ---------- the Scenarios page and its popup ---------- */
+// What a chat can start from, for any character (docs/PROTOCOL.md, Scenarios). Not the card's own
+// `scenario` field, which the character editor has. `lists` gives only names; the rest is fetched once
+// per scenario, and `scenario` frames keep it current.
+const SN = { known: new Map(), html: "", open: null };      // open: the popup's {id, was, discardAt}
+const SCENARIO_FIELDS = ["name", "setting", "flags", "lore", "profile"];
+const sfld = (name) => $("#scenForm").elements.namedItem(name);
+async function loadScenarios() {
+  showScenarios();
+  const missing = (S.lists.scenarios || []).filter((s) => !SN.known.has(s.id));
+  if (!missing.length) return;
+  await Promise.all(missing.map(async ({ id }) => {
+    try { const s = await api("/api/scenarios/" + id); if (!SN.known.has(id)) SN.known.set(id, s); }
+    catch (e) { /* deleted meanwhile, or offline: the name alone is shown */ }
+  }));
+  showScenarios();
+}
+function showScenarios() {
+  const all = S.lists.scenarios || [], many = (n, one, more) => n ? `${n} ${n === 1 ? one : more}` : "";
+  showCount("#snCount", all.length);
+  $("#snNew").disabled = !S.ready;
+  const html = all.map(({ id, name }) => {
+    const s = SN.known.get(id) || { setting: "", flags: [], lore: [], profile: "" }, about = startOf(s.setting);
+    return `<li class="item" data-id="${id}"><h3>${esc(name)}</h3><p>${esc(about)}</p>`
+      + tagsHtml([s.profile ? `${s.profile} replies` : "", many(s.lore.length, "lore entry", "lore entries"), many(s.flags.length, "flag", "flags")])
+      + `<div class="row"><button class="sm" data-do="chat">Chat</button><button class="sm" data-do="edit">Edit</button><span class="grow"></span><button class="sm quiet danger" data-do="delete">Delete</button></div></li>`;
+  }).join("") || `<li class="empty">${S.ready ? "No scenarios yet. Make one with New scenario." : "Connecting…"}</li>`;
+  if (html !== SN.html) $("#snList").innerHTML = SN.html = html;      // unchanged: the buttons keep the focus
+}
+function onScenarioButton(e) {
+  const b = e.target.closest("button[data-do]");
+  if (!b) return;
+  const id = Number(b.closest("li").dataset.id);
+  if (b.dataset.do === "edit") openScenario(id);
+  else if (b.dataset.do === "delete") deleteScenario(id);
+  else {
+    $("#chatSel").value = "new"; $("#scenSel").value = String(id);
+    controls(); location.hash = "#chat";
+  }
+}
+function deleteScenario(id) {
+  const s = (S.lists.scenarios || []).find((x) => x.id === id);
+  if (s) confirmDelete(s.name, "/api/scenarios/" + id, `The scenario ${s.name} will be deleted for good.`,
+    "This can't be undone. No chat is deleted: chats in it go on without its setting and lore.");
+}
+function scenNote(text, bad) { const n = $("#scenDlgNote"); n.textContent = text || ""; n.style.color = bad ? "var(--rec)" : ""; }
+function addLore(entry) {
+  const row = document.createElement("div");
+  row.className = "lore";
+  row.innerHTML = `<div class="row"><label>Words <input type="text" placeholder="comma separated, e.g. umbrella, raincoat"></label>`
+    + `<button type="button" class="quiet danger">Remove</button></div>`
+    + `<label>Fact <textarea rows="2" maxlength="2000" placeholder="The café lends umbrellas from a stand by the door."></textarea></label>`;
+  const words = row.querySelector("input"), text = row.querySelector("textarea");
+  if (entry) {
+    words.value = entry.keys.join(", "); text.value = entry.text;
+    row.keys = { shown: words.value, list: entry.keys };      // untouched words go back as they came: one may hold a comma
+  }
+  row.querySelector("button").onclick = () => { row.remove(); scenEdited(); };
+  $("#snLore").appendChild(row);
+  return words;
+}
+function loreRows() {
+  return [...$("#snLore").children].map((row) => {
+    const words = row.querySelector("input"), text = row.querySelector("textarea");
+    return { row, words, text, keys: row.keys && row.keys.shown === words.value ? row.keys.list : listSplit(words.value) };
+  });
+}
+function readScenario() {
+  return { name: sfld("name").value.trim(), setting: sfld("setting").value, flags: listSplit(sfld("flags").value),
+           lore: loreRows().filter((r) => r.keys.length || r.text.value.trim()).map((r) => ({ keys: r.keys, text: r.text.value })),
+           profile: sfld("profile").value };
+}
+function changedScenario() {
+  const now = readScenario();
+  return Object.fromEntries(SCENARIO_FIELDS.filter((k) => JSON.stringify(now[k]) !== JSON.stringify(SN.open.was[k])).map((k) => [k, now[k]]));
+}
+async function openScenario(id) {
+  let s = { name: "", setting: "", flags: [], lore: [], profile: "" };
+  if (id) { try { s = await api("/api/scenarios/" + id); } catch (e) { return fail(e); } }
+  if ($("#scenDlg").open) return;
+  $("#scenDlgTitle").textContent = id ? "Edit scenario" : "New scenario";
+  $("#scenDlgCopy").hidden = !id;
+  $("#scenDlgSave").textContent = id ? "Save" : "Create";
+  for (const k of ["name", "setting", "profile"]) sfld(k).value = s[k];
+  sfld("flags").value = s.flags.join(", ");
+  $("#snLore").innerHTML = "";
+  s.lore.forEach(addLore);
+  SN.open = { id, was: readScenario(), discardAt: 0 };
+  countChars($("#scenForm")); scenNote("");
+  $("#scenDlg").showModal();
+  $("#scenDlg .body").scrollTop = 0;
+  sfld("name").focus();
+}
+async function saveScenario(asCopy) {
+  const mine = SN.open, half = loreRows().find((r) => !r.keys.length !== !r.text.value.trim());
+  if (!sfld("name").value.trim()) { scenNote("Give the scenario a name.", true); sfld("name").focus(); return; }
+  if (half) { scenNote("A lore entry needs both its words and its fact.", true); (half.keys.length ? half.text : half.words).focus(); return; }
+  for (const r of loreRows()) if (!r.keys.length) r.row.remove();      // blank ones; the server's errors count the entries
+  const edit = mine.id && !asCopy, body = edit ? changedScenario() : readScenario();
+  if (!Object.keys(body).length) { $("#scenDlg").close(); return; }
+  if (asCopy && body.name === mine.was.name) body.name = body.name.slice(0, 93).trimEnd() + " (copy)";
+  const buttons = [$("#scenDlgSave"), $("#scenDlgCopy")];
+  buttons.forEach((b) => { b.disabled = true; });
+  scenNote("Saving…");
+  try {
+    const s = await api("/api/scenarios" + (edit ? "/" + mine.id : ""), { method: edit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (SN.open === mine) $("#scenDlg").close();
+    toast(`${edit ? "Saved" : "Created"} ${s.name}`);
+  } catch (e) { if (SN.open === mine) scenNote(e.message, true); else fail(e); }
+  buttons.forEach((b) => { b.disabled = false; });
+}
+function scenEdited() { if (SN.open) SN.open.discardAt = 0; scenNote(""); }
+function closeScenario(e) {
+  // As in the character editor: unsaved edits need a second Cancel (or Esc) within 4 s
+  if (Object.keys(changedScenario()).length && Date.now() - SN.open.discardAt > 4000) {
+    if (e) e.preventDefault();
+    SN.open.discardAt = Date.now();
+    scenNote("There are unsaved changes: press Cancel again to throw them away.", true);
+    return;
+  }
+  $("#scenDlg").close();
+}
+
+/* ---------- controls ---------- */
+function controls() {
+  const on = !!S.chat, ready = S.ready;
+  $("#startBtn").disabled = !ready || !$("#charSel").value;
+  $("#editChar").disabled = !ready || !$("#charSel").value;
+  $("#newChar").disabled = !ready;
+  $("#delChar").disabled = $("#exportChar").disabled = !$("#charSel").value;
+  const other = $("#chatSel").value !== "new" && Number($("#chatSel").value) !== S.chat;
+  $("#startBtn").textContent = other ? "Open" : on ? "Restart" : "Start";
+  $("#view-chat").classList.toggle("on", on);
+  $("#stopBtn").disabled = !on;
+  for (const id of ["#sayText", "#sendBtn", "#btnInterrupt", "#btnRegen", "#btnContinue", "#btnRollback", "#btnNew", "#evSend", "#ctxSet", "#ctxClear", "#ctxClearPrefix", "#flApply", "#acDeclare"]) $(id).disabled = !on;
+  $("#btnPrompt").disabled = !on && $("#chatSel").value === "new";
+  $("#profileSel").disabled = $("#attScore").disabled = !on;
+  const chat = $("#chatSel").value, scen = $("#scenSel");
+  scen.disabled = chat !== "new";
+  $("#scenInfo").textContent = chat === "new" ? (scen.value ? `A new chat starts in ${scen.selectedOptions[0].textContent}, on top of the character's usual situation.` : "A new chat has only the character's usual situation.")
+    : Number(chat) === S.chat ? (S.scenario ? `This chat is in ${S.scenario.name}, on top of the character's usual situation.` : "This chat has only the character's usual situation.")
+    : "A saved chat keeps the scenario it started in.";
+  // The GPU is lent out (a voice is training): nothing that needs a reply, until the model is back
+  const paused = !!(S.models && S.models.hold && S.models.status !== "loaded");
+  if (paused) for (const id of ["#sayText", "#sendBtn", "#btnRegen", "#btnContinue"]) $(id).disabled = true;
+  $("#sayText").placeholder = paused ? "Paused while the GPU is lent out" : "Say something…";
+  $("#micBtn").disabled = !on || !M.avail || paused;
+}
+function start() {
+  const chat = $("#chatSel").value;
+  const character_id = Number($("#charSel").value);
+  const scenario = $("#scenSel").value;
+  send(chat === "new"
+    ? { type: "session.start", chat_id: "new", bindings: [{ role: "main", character_id, target: "" }],
+        ...(scenario ? { scenario_id: Number(scenario) } : {}) }
+    : { type: "session.start", chat_id: Number(chat) });
+}
+function command(name) { if (["regenerate", "continue"].includes(name)) S.t0 = performance.now(); send({ type: "command", name }); }
+function say(e) {
+  e.preventDefault();
+  const input = $("#sayText"), text = input.value.trim();
+  if (!text || !S.chat) return;
+  S.t0 = performance.now();
+  if (send({ type: "say", text, reply: true })) { addUser(text); input.value = ""; $("#timing").textContent = "thinking…"; }
+}
+function showFlags(flags) { $("#flags").textContent = "Flags: " + ((flags && flags.length) ? flags.join(", ") : "none"); }
+function showActions(list) {
+  // The chat's declared actions (every client's), each a button that runs it now (action.run)
+  list = list || [];
+  $("#actions").textContent = list.length ? `Actions: ${list.filter((a) => a.available).length} of ${list.length} available now.`
+                                          : "Actions: none. After each reply the model may pick one; a button below runs one now.";
+  const box = $("#acButtons"); box.innerHTML = "";
+  for (const a of list) {
+    const b = document.createElement("button");
+    b.className = "quiet"; b.textContent = a.name; b.disabled = !a.available;
+    b.onclick = () => send({ type: "action.run", name: a.name });
+    box.appendChild(b);
+  }
+}
+async function showPrompt() {
+  const id = S.chat || Number($("#chatSel").value);
+  if (!id) return;
+  try {
+    const d = await api(`/api/chats/${id}/prompt`);
+    const s = d.prompt.stats;
+    $("#promptStats").textContent = `≈${s.total} of ${s.budget} tokens · system ${s.system} · history ${s.history} (${s.history_messages} msgs, ${s.dropped_messages} dropped) · tail ${s.tail}` + (s.truncated.length ? ` · cut: ${s.truncated.join(", ")}` : "");
+    const pre = $("#promptOut");
+    pre.hidden = false;
+    pre.textContent = d.prompt.messages.map((m) => `── ${m.role} ──\n${m.content}`).join("\n\n")
+      + `\n\n── state ──\nprofile: ${d.profile}\nscenario: ${d.scenario ? d.scenario.name + " (id " + d.scenario.id + ")" : "none"}\nflags: ${d.flags.join(", ") || "none"}\ncontexts: ${d.contexts.map((c) => c.key + (c.when ? " [when " + c.when + "]" : "") + " (" + c.position + ")").join(", ") || "none"}\npending events: ${d.pending_events.length}`;
+  } catch (e) { fail(e); }
+}
+async function loadInfo() {
+  try {
+    const info = await api("/api/info");
+    S.info = info;
+    showLlm();
+    const busy = info.voice.reachable && info.voice.info && info.voice.info.busy;      // the trainer has its GPU
+    setStat("#voice", busy ? "paused" : info.voice.reachable ? "ready" : "offline", busy ? "busy" : info.voice.reachable ? "ok" : "bad", `${info.voice.url || "(off)"} ${busy || info.voice.detail || ""}`);
+    if (info.voice.reachable && !S.voices) loadVoices();
+    micInfo(info.stt);
+    // New voices, and everything else that takes recordings, are there while a trainer runs (ParleyTrainer)
+    const t = info.voice.reachable && info.voice.info && info.voice.info.trainer;
+    for (const el of document.querySelectorAll("[data-trainer]")) el.hidden = !(t && t.running);
+  } catch (e) { for (const id of ["#llm", "#voice", "#mic"]) setStat(id, "?", ""); }
+}
+
+/* ---------- the frame: sidebar, pages, the chat's Details panel ---------- */
+// Folded to icons when the window is small; the button's choice is kept.
+const RAIL_KEY = "parley.rail";
+const kept = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+const keep = (key, value) => { try { localStorage.setItem(key, value); } catch (e) { /* private window */ } };
+function setRail(on) {
+  document.body.classList.toggle("rail", on);
+  const b = $("#railBtn"), text = on ? "Show the names" : "Fold the sidebar to icons";
+  b.title = text; b.setAttribute("aria-label", text); b.setAttribute("aria-expanded", String(!on));
+}
+function setNav(open) {                      // a phone's slide-in sidebar
+  document.body.classList.toggle("nav-open", open);
+  $("#navBtn").setAttribute("aria-expanded", String(open));
+  if (open) (document.querySelector(".side nav a[aria-current]:not([hidden])") || $(".side nav a")).focus();
+}
+const WIDE = matchMedia("(min-width: 1100px)");      // room for the panel beside the conversation
+const TABS = ["character", "events", "prompt", "log"];
+let panelTab = "character";
+function setPanel(open) {
+  $("#view-chat").classList.toggle("open", open);
+  $("#panelBtn").setAttribute("aria-expanded", String(open));
+}
+function setTab(name) {
+  panelTab = name;
+  for (const t of TABS) {
+    const on = t === name, b = $("#tab-" + t);
+    b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+    $("#pane-" + t).hidden = !on;
+  }
+  if (name === "log") $("#wire").textContent = S.wire.join("\n");
+}
+
+// Chat, Characters, Scenarios, Voices (the voice service's own page), Speech tools, Status, Settings, API
+const VIEWS = ["chat", "characters", "scenarios", "voices", "tools", "status", "settings", "api"];
+let view = "chat";
+const withToken = (path) => path + (TOKEN ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN) : "");
+const authHeaders = (more) => Object.assign({}, more, TOKEN ? { Authorization: "Bearer " + TOKEN } : {});
+async function errorText(res) {
+  const t = await res.text().catch(() => "");
+  try { const d = JSON.parse(t); if (d && d.error) return d.error; } catch (e) { /* not JSON */ }
+  return t.slice(0, 300) || `${res.status} ${res.statusText}`;
+}
+function showView() {
+  const want = location.hash.slice(1), next = VIEWS.includes(want) ? want : "chat";
+  const left = view;
+  view = next;
+  for (const v of VIEWS) $("#view-" + v).hidden = v !== view;
+  document.querySelectorAll(".side nav a").forEach((a) => {
+    if (a.dataset.view !== view) return a.removeAttribute("aria-current");
+    a.setAttribute("aria-current", "page");
+    document.title = view === "chat" ? "Parley Studio" : `${a.title} · Parley Studio`;
+  });
+  setNav(false);
+  if (left !== view && $("#toast").matches(":popover-open")) $("#toast").hidePopover();
+  if (view === "voices") openVoices();
+  if (view === "characters") loadCharacters();
+  if (view === "scenarios") loadScenarios();
+  if (view === "tools") loadSpeechTools();
+  if (view === "status") refreshServices();
+  if (view === "settings" && !stEdited()) loadSettings();
+  if (view === "api" && !$("#apList").childElementCount) { renderEndpoints(); showExample(); }
+  if (left === "voices" && view !== "voices") loadVoices();     // voices made meanwhile
+}
+async function openVoices() {
+  // Its own page fills the view, with the same look (embed: it calls itself Voices, and links to itself).
+  const frame = $("#voiceFrame");
+  if (frame.getAttribute("src")) return;
+  let why = "";
+  try { await api("/voice/api/info"); } catch (e) { why = e.message; }
+  $("#voicesDown").hidden = !why;
+  $("#voicesWhy").textContent = `The voice service isn't answering: ${why}`;
+  if (why || frame.getAttribute("src")) return;
+  frame.src = withToken("/voice/?embed=1");
+  frame.hidden = false;
+}
+
+/* ---------- settings ---------- */
+// What the server sent, and what was changed on the page since: name -> new value, or null for Reset
+const ST = { items: [], groups: [], edits: new Map(), open: new Set(["machine"]) };
+const stEdited = () => ST.edits.size > 0;
+const stItem = (name) => ST.items.find((i) => i.name === name);
+const LEVELS = [
+  ["auto", "Auto", ""],
+  ["low", "Low", "Short memory (4,096 tokens). One speech model, and nothing waits in RAM. For small cards or little RAM."],
+  ["mid", "Mid", "More memory (8,192 tokens). One speech model on the GPU; others wait in RAM, ready in a moment."],
+  ["high", "High", "Long memory (16,384 tokens). Three speech models on the GPU. For 20 GB or more."],
+];
+const SOURCE = { app: "changed here", env: ".env", file: "settings.json", default: "default" };
+// As it will be after saving: {value, set, source}
+function stValue(i) {
+  if (!ST.edits.has(i.name)) return i;
+  const v = ST.edits.get(i.name);
+  return v === null ? i.outside : { value: i.secret ? null : v || i.default, set: v !== "", source: "app" };
+}
+async function loadSettings() {
+  let got = null, text = "";
+  try { got = await api("/api/settings"); } catch (e) { text = e.message; }
+  $("#stAll").hidden = !got;
+  $("#stWhy").hidden = !(text || (got && got.problem));
+  $("#stWhy").innerHTML = got ? `<h2>Your changes are not in use</h2><p>${esc(got.problem || "")}</p>` : `<p>${esc(text)}</p>`;
+  if (!got) return;
+  ST.items = got.items; ST.groups = got.groups; ST.edits.clear();
+  stShow();
+  const soft = (p) => p.catch(() => ({}));
+  const [info, v] = await Promise.all([soft(api("/api/info")), soft(api("/voice/api/info"))]), q = v.quality;
+  $("#stMachine").textContent = q ? `This machine: ${q.gpu_gb ? Math.round(q.gpu_gb) + " GB graphics memory" : "no graphics card"}, ${Math.round(q.ram_gb)} GB RAM` : "";
+  const speech = q ? (q.on_card < q.loaded ? `${q.on_card} speech model on the GPU, up to ${q.loaded - q.on_card} waiting in RAM` : `up to ${q.loaded} speech model${q.loaded > 1 ? "s" : ""} loaded`) : "";
+  $("#stNow").textContent = info.limits ? `In use now: ${[q && `level ${q.tier}`, `${info.limits.context.toLocaleString("en")} tokens of memory`, speech].filter(Boolean).join(", ")}.` : "";
+  ST.tier = q && q.setting === "auto" ? q.tier : "";
+  stLevels();
+}
+function stShow() { stLevels(); stGroups(); stBar(); }
+function stBar() {
+  const n = ST.edits.size;
+  $("#stSave").disabled = !n;
+  $("#stSave").textContent = n ? `Save ${n} change${n > 1 ? "s" : ""}` : "Save";
+  $("#stDrop").hidden = !n;
+}
+function stLevels() {
+  const i = stItem("PARLEY_QUALITY");
+  if (!i) return;
+  const now = stValue(i).value;
+  $("#stLevels").innerHTML = LEVELS.map(([id, label, text]) => `<label class="level"><input type="radio" name="level" value="${id}"${now === id ? " checked" : ""}> ${label}<span class="hint">${esc(text
+    || `Picks a level from this machine's memory${ST.tier ? `: ${ST.tier} here` : ""}.`)}</span></label>`).join("");
+  // Set by hand, these two win over any level
+  const fixed = ["PARLEY_LLM_GPU_LAYERS", "PARLEY_LLM_CTX"].map(stItem).filter((x) => x && stValue(x).value !== "auto");
+  $("#stNarrow").hidden = !fixed.length;
+  $("#stNarrow p").textContent = fixed.length ? `Set by hand, so no level changes ${fixed.length > 1 ? "them" : "it"}: ${fixed.map((x) => `${x.label[0].toLowerCase() + x.label.slice(1)} ${stValue(x).value} (${SOURCE[stValue(x).source]})`).join(", ")}.` : "";
+}
+function stControl(i) {
+  const now = stValue(i), at = `id="st-${i.name}" data-set="${i.name}"`;
+  if (i.kind === "switch" || i.kind === "choice") {
+    const words = i.kind === "switch" ? ["on", "off"] : i.options;
+    const all = words.includes(now.value) ? words : [now.value, ...words];
+    return `<select ${at}>${all.map((o) => `<option${o === now.value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  }
+  if (i.secret || i.kind === "secret") {
+    const typed = ST.edits.get(i.name) || "";
+    return `<input type="password" ${at} autocomplete="new-password" value="${esc(typed)}" placeholder="${now.set ? "••••••••" : "not set"}">`;
+  }
+  const number = i.kind === "int" || i.kind === "float";
+  return `<input type="${number ? "number" : "text"}" ${at} autocomplete="off" spellcheck="false" value="${esc(now.value)}" placeholder="${esc(i.default || "empty")}"${number ? ` step="${i.kind === "int" ? 1 : "any"}" min="${i.min}" max="${i.max}"` : ""}>`;
+}
+function stRow(i) {
+  const now = stValue(i), edited = ST.edits.has(i.name), secret = i.secret || i.kind === "secret";
+  const mine = now.source === "app";
+  return `<div class="set${edited ? " edited" : ""}" data-row="${i.name}">
+    <label for="st-${i.name}">${esc(i.label)}<br><code>${i.name}</code>${i.help ? `<p class="hint">${esc(i.help)}</p>` : ""}</label>
+    <div>${stControl(i)}</div>
+    <div class="row">${badge(edited ? (now.source === "app" ? "new" : "back to " + SOURCE[now.source]) : secret && !now.set ? "not set" : SOURCE[now.source], edited ? "busy" : mine ? "ok" : "")}${
+      mine ? `<button type="button" class="sm quiet" data-reset="${i.name}" title="Use ${esc(SOURCE[i.outside.source])} again">Reset</button>` : ""}${
+      secret && now.set ? `<button type="button" class="sm quiet danger" data-clear="${i.name}">Remove</button>` : ""}</div></div>`;
+}
+function stGroups() {
+  const find = $("#stFind").value.trim().toLowerCase(), mine = $("#stMine").checked;
+  const shown = ST.items.filter((i) => i.name !== "PARLEY_QUALITY" && (!mine || i.overridden || ST.edits.has(i.name))
+    && (!find || `${i.name} ${i.label} ${i.help}`.toLowerCase().includes(find)));
+  $("#stGroups").innerHTML = ST.groups.map((g) => {
+    const rows = shown.filter((i) => i.group === g.id), changed = ST.items.filter((i) => i.group === g.id && i.name !== "PARLEY_QUALITY" && stValue(i).source === "app").length;
+    return rows.length ? `<details class="card sets" data-group="${g.id}"${find || mine || ST.open.has(g.id) ? " open" : ""}><summary><span class="grow">${esc(g.label)}</span>${changed ? badge(`${changed} changed here`, "ok") : ""}</summary><p class="hint">${esc(g.help)}</p>${rows.map(stRow).join("")}</details>` : "";
+  }).join("") || `<p class="empty">${mine && !find ? "Nothing is changed here: every value comes from .env or is the default." : "No setting matches."}</p>`;
+}
+function stEdit(name, value) {
+  const i = stItem(name), secret = i.secret || i.kind === "secret";
+  const same = value === null ? !i.overridden : secret ? false : value === i.value || (value === "" && i.value === i.default);
+  if (same) ST.edits.delete(name); else ST.edits.set(name, value);
+  stLevels(); stBar();
+}
+// One row again, keeping the focus in a field that is being typed in
+function stRedraw(name) {
+  const old = document.querySelector(`[data-row="${name}"]`);
+  if (old) old.outerHTML = stRow(stItem(name));
+}
+$("#stLevels").addEventListener("change", (e) => { const v = e.target.value; stEdit("PARLEY_QUALITY", v); $(`#stLevels [value="${v}"]`).focus(); });
+$("#stAuto").onclick = () => { for (const n of ["PARLEY_LLM_GPU_LAYERS", "PARLEY_LLM_CTX"]) { if (stValue(stItem(n)).value !== "auto") stEdit(n, "auto"); stRedraw(n); } };
+$("#stGroups").addEventListener("change", (e) => {
+  const name = e.target.dataset.set;
+  if (!name) return;
+  const i = stItem(name), value = e.target.value.trim();
+  if ((i.secret || i.kind === "secret") && !value) { ST.edits.delete(name); stBar(); } else stEdit(name, value);
+  stRedraw(name);
+});
+$("#stGroups").addEventListener("input", (e) => {       // Save is ready while typing; the row follows on leaving it
+  const name = e.target.dataset.set;
+  if (name && e.target.tagName === "INPUT" && e.target.value.trim()) stEdit(name, e.target.value.trim());
+});
+$("#stGroups").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-reset], [data-clear]");
+  if (!b) return;
+  const name = b.dataset.reset || b.dataset.clear;
+  stEdit(name, b.dataset.reset ? null : "");
+  stRedraw(name);
+});
+$("#stGroups").addEventListener("toggle", (e) => {
+  const g = e.target.dataset.group;
+  if (g && !$("#stFind").value && !$("#stMine").checked) ST.open[e.target.open ? "add" : "delete"](g);
+}, true);
+$("#stFind").oninput = stGroups;
+$("#stMine").onchange = stGroups;
+$("#stDrop").onclick = () => { ST.edits.clear(); stShow(); };
+const STARTS = {
+  brain: "The studio's server starts again: a reply in progress stops, and every app reconnects. A few seconds.",
+  voice: "The voice service starts again: about 15 seconds without speech.",
+  llm: "The chat model loads again: up to two minutes without replies.",
+  setup: "Some of it decides how Parley is started: run ./ParleyServer.sh (or ./ParleyCluster.sh) on the machine for that.",
+};
+$("#stSave").onclick = () => {
+  const names = [...ST.edits.keys()], to = new Set(names.flatMap((n) => stItem(n).applies)), notes = [];
+  $("#stDlgList").innerHTML = kv(names.map((n) => {
+    const i = stItem(n), now = stValue(i), secret = i.secret || i.kind === "secret";
+    const text = secret ? (now.set ? (ST.edits.get(n) ? "a new value" : "the one in " + SOURCE[now.source]) : "removed") : now.value === "" ? "empty" : now.value;
+    return [i.label, esc(text) + (now.source === "app" ? "" : ` <span class="hint">(${esc(SOURCE[now.source])})</span>`)];
+  }));
+  const keep = stItem("PARLEY_KEEP_HOURS"), hours = Number(stValue(keep).value), was = Number(keep.value);
+  if (hours > 0 && (!was || hours < was)) notes.push(`<p class="warn">Chats, generated audio and training material older than ${hours} h are deleted as soon as this is saved.</p>`);
+  if (ST.edits.get("PARLEY_TOKEN")) notes.push(`<p class="warn">Every app and browser then needs the token. Keep it somewhere safe: it is not shown again.</p>`);
+  if (stValue(stItem("PARLEY_LAN")).value === "on" && stItem("PARLEY_LAN").value !== "on") notes.push(`<p class="warn">Every device on your network can then read and delete chats and characters, without a login.</p>`);
+  $("#stDlgThen").innerHTML = `<hr>${notes.join("")}<ul class="hint" style="margin:0;padding-left:1.2em">${Object.keys(STARTS).filter((s) => to.has(s)).map((s) => `<li>${esc(STARTS[s])}</li>`).join("")}</ul>`;
+  $("#stDlg").showModal();
+};
+$("#stDlgCancel").onclick = () => $("#stDlg").close();
+$("#stDlgGo").onclick = async () => {
+  const set = {}, unset = [], token = ST.edits.get("PARLEY_TOKEN");
+  for (const [n, v] of ST.edits) if (v === null) unset.push(n); else set[n] = v;
+  $("#stDlgGo").disabled = true;
+  try {
+    const done = await api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ set, unset }) });
+    $("#stDlg").close();
+    ST.edits.clear(); stBar();
+    if (token) { const q = new URLSearchParams({ token }); await new Promise((r) => setTimeout(r, 4000)); location.href = `${location.pathname}?${q}#settings`; return; }
+    toast(done.applies.length && done.applies.every((s) => s === "setup") ? "Saved. It counts from the next start." : "Saved. Parley is applying it.");
+    if (done.applies.includes("brain")) await new Promise((r) => setTimeout(r, 3500));
+    if (view === "settings") await loadSettings();
+    // The voice service and the chat model take longer to come back: then show what is in use
+    setTimeout(() => { if (view === "settings" && !stEdited()) loadSettings(); }, 30000);
+  } catch (e) { $("#stDlg").close(); toast(e.message); } finally { $("#stDlgGo").disabled = false; }
+};
+
+const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text || url)} ↗</a>`;
+const badge = (text, cls) => `<span class="badge${cls ? " " + cls : ""}">${esc(text)}</span>`;
+const panelCard = (title, state, rows, cls = "") => `<section class="card ${cls}"><div class="card-head"><h2 class="grow">${esc(title)}</h2>${state}</div>${rows}</section>`;
+const table = (heads, rows) => `<table class="table"><thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+const why = (text) => `<p class="hint">${esc(text)}</p>`;
+async function refreshServices() {
+  const soft = (p) => p.catch((e) => ({ error: e.message }));
+  $("#svcRefresh").disabled = true;
+  const [info, gpu, v] = await Promise.all([soft(api("/api/info")), soft(api("/api/gpu")), soft(api("/voice/api/info"))]);
+  $("#svcRefresh").disabled = false;
+  const cards = [];
+  if (info.error) cards.push(panelCard("Server", badge("not answering", "bad"), why(info.error)));
+  else {
+    const l = info.llm || {}, m = info.model || {}, st = info.stt || {}, lim = info.limits || {}, off = !st.backend || st.state === "off";
+    const fake = l.backend === "fake", busy = m.status === "loading" || gpu.held;
+    cards.push(panelCard("Server", badge("running", "ok"), kv([
+      ["Version", esc(`${info.server} ${info.version}, protocol ${info.protocol}`)],
+      ["Characters", esc(info.characters)],
+      ["Replies", esc(`at most ${lim.max_sentences} sentences, ${lim.max_tokens} tokens`)],
+      ["Context", esc(`${lim.context} tokens`)],
+      ["GPU", esc(gpu.error ? gpu.error : gpu.held ? `lent to ${gpu.by}${gpu.reason ? ": " + gpu.reason : ""}` : "not lent out")],
+    ])));
+    cards.push(panelCard("Language model", l.reachable ? badge(gpu.held && m.status !== "loaded" ? "paused" : m.status === "loaded" ? "ready" : m.status || "no model", m.status === "loaded" ? "ok" : busy ? "busy" : "bad") : badge("not answering", "bad"), kv([
+      ["Model", esc(m.current || "none")],
+      ["Served by", esc(fake ? "a fake (canned replies)" : l.url) + (!fake && !l.reachable && l.detail ? `<br><span class="hint">${esc(l.detail)}</span>` : "")],
+    ])));
+    cards.push(panelCard("Speech input", badge(off ? "off" : st.state, off ? "" : st.state === "ready" ? "ok" : st.state === "loading" ? "busy" : "bad"),
+      off ? why(st.detail || "Switched off: PARLEY_STT in the server's .env turns it on.") : kv([["Model", esc(st.model && st.model !== st.backend ? `${st.model} (${st.backend})` : st.backend)], st.detail ? ["Details", esc(st.detail)] : null])));
+  }
+  if (v.error) cards.push(panelCard("Voice service", badge("not answering", "bad"), why(v.error)));
+  else {
+    const loaded = (v.models || []).filter((x) => x.loaded).map((x) => x.id), t = v.trainer || {}, h = v.gpu_hold || {};
+    const named = (list, main) => (list || []).map((x) => x.id + (x.id === main ? " (default)" : "")).join(", ") || "none";
+    cards.push(panelCard("Voice service", h.held ? badge("paused", "busy") : v.busy ? badge("busy", "busy") : badge("ready", "ok"), kv([
+      ["Address", esc((info.voice && info.voice.url) || "?") + ` <span class="hint">(here: /voice/)</span>`],
+      v.lan_url ? ["On a phone", link(v.lan_url)] : null,
+      ["Runs on", esc(v.device === "cuda" ? "GPU" : v.device === "cpu" ? "CPU" : v.device)],
+      v.busy ? ["Busy", esc(v.busy)] : null,
+      ["Speech models", esc(named(v.models, v.model)) + `<br><span class="hint">loaded: ${esc(loaded.join(", ") || "none")}</span>`],
+      ["Conversion", esc(named(v.vcs, v.vc))],
+      ["Effects", esc((v.fx || []).map((x) => x.label).join(", ") || "none")],
+      ["Languages", esc((v.languages || []).join(", "))],
+    ]), "double"));
+    // Training is a project of its own (ParleyTrainer): shown while one runs
+    if (t.running) cards.push(panelCard("Voice training", badge(t.job ? "training" : "ready", t.job ? "busy" : "ok"), kv([
+      ["Voice", esc(t.job || "none right now")],
+      ["GPU", esc(h.held ? "lent to the trainer" : "not lent out")],
+    ])));
+  }
+  let html = `<div class="cols">${cards.join("")}</div>`;
+  const links = info.links || [];       // PARLEY_LINKS: what else this installation has
+  if (links.length) html += `<section class="card"><h2>Other pages</h2>`
+    + table(["Page", "Address", "What it is for"], links.map((x) => [x.url ? link(x.url, x.label) : esc(x.label), `<code>${esc(x.url ? new URL(x.url, location.href).host : x.address)}</code>`, esc(x.note || "")])) + "</section>";
+  if (!info.error) {
+    // The feature switches: the brain's from /api/info, hosted voices from the voice service
+    const on = Object.assign({}, info.features || {}, v.error ? {} : { hosted_voices: v.hosted_voices, breeze: !!(v.breeze && v.breeze.on) });
+    // On, but waiting for the GPU: speech, and what the chat model does between replies
+    const paused = [...(v.busy ? ["tts"] : []), ...(gpu.held && (info.model || {}).status !== "loaded" ? ["summary", "auto_actions", "attitude"] : [])];
+    const state = (k) => k === "breeze" && on[k] && v.breeze.state === "downloading" ? badge(`downloading, ${Math.round(100 * (v.breeze.progress || 0))} %`, "busy")
+      : k === "breeze" && on[k] && v.breeze.state === "failed" ? `${badge("failed", "bad")} <span class="hint">${esc(v.breeze.error)}</span>` : on[k] && paused.includes(k) ? badge("paused", "busy") : badge(on[k] ? "on" : "off", on[k] ? "ok" : "");
+    html += `<section class="card"><h2>Features</h2><p class="hint">Switched on or off on the <a href="#settings">Settings</a> page, or in the server's .env file.</p>`
+      + table(["Feature", "State", "Setting"], FEATURES.filter(([k]) => k in on).map(([k, label, env]) => [esc(label), state(k), `<code>${esc(env)}</code>`])) + "</section>";
+    // Hosted providers: whether each has a key (yes / no only; the server never sends a key) and what it lists
+    const hosted = info.hosted || [], hostedOff = hosted.length && hosted.every((h) => h.enabled === false);
+    if (hosted.length) html += `<section class="card"><div class="card-head"><h2>Hosted models</h2>${hostedOff ? badge("off") : badge("on", "ok")}</div>
+      <p class="hint">Chat models on other companies' servers: the chat leaves this machine. ${hostedOff ? "<code>PARLEY_HOSTED_MODELS=on</code> in the server's .env turns them on. " : ""}A provider's models join the model list once it has an API key.</p>`
+      + table(["Provider", "API key", "Models in the list"], hosted.map((h) => [
+        `${esc(h.label)}${h.url ? `<br><span class="hint">${esc(h.url)}</span>` : ""}`,
+        h.key === null ? badge("not needed") : h.key ? badge("set", "ok") : `${badge("not set")}${h.key_env ? ` <span class="hint">${esc(h.key_env)}</span>` : ""}`,
+        esc(h.enabled === false ? "none: hosted models are off" : h.models.length ? h.models.map((id) => id.slice(id.indexOf(":") + 1)).join(", ")
+          : h.allowlist.length ? "none until it has " + (h.key === false ? "a key" : "a URL") : `none (${h.models_env} is empty)`)])) + "</section>";
+  }
+  $("#svcOut").innerHTML = html;
+}
+let toolsWhy = "";      // why the voice service can't do it right now
+async function loadSpeechTools() {
+  try { const v = await api("/voice/api/info"); await fillConvert(v); toolsWhy = v.busy || ""; }
+  catch (e) { toolsWhy = `The voice service isn't answering: ${e.message}`; }
+  $("#tryNote").textContent = toolsWhy;      // hosted voices go on, so Speak stays on
+  readyToConvert();
+}
+function readyToConvert() {
+  const why = toolsWhy || (!$("#vcVoice").value ? "There is no cloned or trained voice yet." : !$("#vcFile").files[0] ? "Choose a recording first." : "");
+  $("#vcGo").disabled = !!why;
+  $("#vcNote").textContent = why;
+}
+let tryUrl = "";
+async function tryVoice() {
+  const text = $("#tryText").value.trim(), voice = $("#tryVoice").value || (S.voices && S.voices.default) || "";
+  if (!text) return toast("Type something for it to say");
+  $("#tryGo").disabled = true;
+  $("#tryNote").textContent = "Speaking… (a voice's first line can take a while)";
+  try {
+    const res = await fetch("/voice/tts?" + new URLSearchParams({ text, voice, fx: $("#tryFx").value }), { headers: authHeaders() });
+    if (!res.ok) throw new Error(await errorText(res));
+    const blob = await res.blob();
+    if (tryUrl) URL.revokeObjectURL(tryUrl);
+    tryUrl = URL.createObjectURL(blob);
+    $("#tryOut").innerHTML = `<audio controls autoplay src="${tryUrl}"></audio>`;
+    $("#tryNote").textContent = "";
+  } catch (e) { $("#tryNote").textContent = e.message; }
+  $("#tryGo").disabled = false;
+}
+async function fillConvert(v) {
+  if (!S.voices) await loadVoices();
+  const sel = $("#vcVoice"), was = sel.value;
+  const own = ((S.voices && S.voices.voices) || []).filter((n) => /^(clone|trained):/.test(n));
+  sel.innerHTML = own.length ? own.map((n) => `<option${n === was ? " selected" : ""}>${esc(n)}</option>`).join("")
+    : `<option value="">No cloned or trained voices yet</option>`;
+  const m = $("#vcModel"), mWas = m.value;
+  m.innerHTML = `<option value="">The service's default</option>` + (v.vcs || []).map((x) => `<option value="${esc(x.id)}"${x.id === mWas ? " selected" : ""}>${esc(x.label)}</option>`).join("");
+  const f = $("#vcFx"), fWas = f.value;
+  f.innerHTML = `<option value="">None</option>` + (v.fx || []).map((x) => `<option value="${esc(x.id)}"${x.id === fWas ? " selected" : ""}>${esc(x.label)}</option>`).join("");
+}
+let vcUrl = "";
+async function convertVoice() {
+  const file = $("#vcFile").files[0], voice = $("#vcVoice").value;
+  const q = new URLSearchParams({ voice });
+  if ($("#vcModel").value) q.set("vc", $("#vcModel").value);
+  if ($("#vcFx").value) q.set("fx", $("#vcFx").value);
+  $("#vcGo").disabled = true;
+  $("#vcNote").textContent = "Converting… (the first time loads the conversion model)";
+  try {
+    const res = await fetch("/voice/vc?" + q, { method: "POST", headers: authHeaders({ "Content-Type": file.type || "application/octet-stream" }), body: file });
+    if (!res.ok) throw new Error(await errorText(res));
+    const blob = await res.blob();
+    if (vcUrl) URL.revokeObjectURL(vcUrl);
+    vcUrl = URL.createObjectURL(blob);
+    const name = file.name.replace(/\.[^.]+$/, "") + " - " + voice.replace(/^\w+:\s*/, "").replace(/\.wav$/, "") + ".wav";
+    $("#vcOut").innerHTML = `<audio controls src="${vcUrl}"></audio><p class="hint" style="margin:6px 0 0"><a href="${vcUrl}" download="${esc(name)}">Download ${esc(name)}</a></p>`;
+    $("#vcNote").textContent = "";
+  } catch (e) { $("#vcNote").textContent = e.message; }
+  $("#vcGo").disabled = false;
+}
+async function showSpoken() {
+  const text = $("#spText").value.trim();
+  if (!text) return;
+  try {
+    const d = await api("/voice/api/spoken?" + new URLSearchParams({ text }));
+    $("#spOut").textContent = d.spoken_text;
+  } catch (e) { $("#spOut").textContent = e.message; }
+  $("#spOut").hidden = false;
+}
+
+// [method, path, what it does, example body]. {chat} and {character} are filled from the Chat page.
+const ENDPOINTS = [
+  ["This server", [
+    ["GET", "/api/info", "Version; whether the LLM, the voice service and speech input answer; the hosted providers; the feature switches"],
+    ["GET", "/api/models", "The models and which one is current"],
+    ["POST", "/api/models/select", "Switch the model, for every client", '{"model": ""}'],
+    ["GET", "/api/characters", "The characters"],
+    ["POST", "/api/characters", "Import a card: a JSON body, or a PNG card as the file body"],
+    ["GET", "/api/characters/{character}", "A character's full card"],
+    ["GET", "/api/characters/{character}/export", "The card as a file: Character Card JSON that the import takes back"],
+    ["PATCH", "/api/characters/{character}", "Voice settings, merged into the card (null removes a key)", '{"parley": {"voice": "", "fx": null, "rate": 0, "pitch": 0, "volume": 100}}'],
+    ["DELETE", "/api/characters/{character}", "Delete a character with its chats"],
+    ["GET", "/api/library", "The character library: default characters to add from"],
+    ["POST", "/api/library/wren", "Make a character from one of them, by its id"],
+    ["GET", "/api/voices", "The voices and effects a character can use"],
+    ["GET", "/api/scenarios", "The scenarios"],
+    ["POST", "/api/scenarios", "Create a scenario", '{"name": "A rainy afternoon", "setting": "", "flags": [], "lore": [], "profile": "balanced"}'],
+    ["GET", "/api/scenarios/{scenario}", "A scenario"],
+    ["PATCH", "/api/scenarios/{scenario}", "Change some of its fields (null clears one)", '{"setting": ""}'],
+    ["DELETE", "/api/scenarios/{scenario}", "Delete it; its chats go on without one"],
+    ["GET", "/api/chats?character={character}", "A character's chats, newest first"],
+    ["GET", "/api/chats/{chat}/messages", "A chat's messages"],
+    ["GET", "/api/chats/{chat}/prompt", "The prompt the next reply would get, with flags, contexts and actions"],
+    ["GET", "/api/chats/{chat}/summary", "The chat's rolling summary"],
+    ["GET", "/api/gpu", "Whether the GPU is lent out"],
+    ["POST", "/api/gpu/hold", "Lend the GPU: unload the LLM until released (the trainer does this)", '{"by": "me", "reason": "testing", "ttl": 60}'],
+    ["POST", "/api/gpu/release", "End the hold; the model loads again"],
+    ["GET", "/api/settings", "Every setting and where its value comes from (never a key's value)"],
+    ["POST", "/api/settings", "Change settings over .env, or take changes back; what uses them starts again", '{"set": {"PARLEY_MAX_SENTENCES": "4"}, "unset": []}'],
+    ["GET", "/audio/{audio}.wav", "A spoken chunk's audio (the name is in reply.chunk's audio), kept 4 h unless PARLEY_KEEP_HOURS says otherwise"],
+    ["WS", "/ws", "The Parley protocol (docs/PROTOCOL.md): the Chat page is a client of it"],
+  ]],
+  ["Voice service, under /voice/", [
+    ["GET", "/voice/api/info", "Device, models, conversion models, languages, effects, trainer and GPU state"],
+    ["GET", "/voice/voices", "Voice names, one per line (the plain text-to-speech interface)"],
+    ["GET", "/voice/api/voices?model=xtts", "One model's voices, as JSON"],
+    ["GET", "/voice/tts?text=Hello there, nice to meet you.&voice=", "Speak a line: audio/wav. Also rate, volume, pitch, model, vc, language, fx, spoken, rewrite"],
+    ["GET", "/voice/api/spoken?text=A fern is $4.50 today, 20% off.", "How a text is rewritten for speaking"],
+    ["POST", "/voice/vc?voice=", "Re-voice an audio file (the file is the body); also vc, fx"],
+    ["GET", "/voice/api/gpu", "Whether the trainer has the voice service's GPU"],
+    ["GET", "/voice/api/studio/gpu", "The GPU's memory, and what a training needs (while a trainer runs)"],
+    ["GET", "/voice/api/studio/voices", "Voice Studio projects"],
+    ["POST", "/voice/api/studio/voices", "Create a project", '{"name": "", "language": "en", "script": ""}'],
+    ["GET", "/voice/api/studio/voices/{slug}", "A project: its script, takes, import and training state"],
+    ["DELETE", "/voice/api/studio/voices/{slug}", "Delete a project with its recordings and trained model"],
+    ["PUT", "/voice/api/studio/voices/{slug}/takes/{n}", "Record line n, counted from 0: an audio file as the body"],
+    ["GET", "/voice/api/studio/voices/{slug}/takes/{n}.wav", "A take's audio"],
+    ["POST", "/voice/api/studio/voices/{slug}/takes/{n}/text", "Correct what a take says", '{"text": ""}'],
+    ["DELETE", "/voice/api/studio/voices/{slug}/takes/{n}", "Delete a take"],
+    ["DELETE", "/voice/api/studio/voices/{slug}/takes", "Delete every recording, keep the voice"],
+    ["POST", "/voice/api/studio/voices/{slug}/import?name=recording.m4a", "Queue a recording to import (the file is the body; send several, one per request): cut into sentences and written down in order"],
+    ["DELETE", "/voice/api/studio/voices/{slug}/import", "Stop importing: drop the waiting recordings, keep the clips already added"],
+    ["POST", "/voice/api/studio/voices/{slug}/build", "Compile the voice from the cleanest takes: clone: <slug>.wav"],
+    ["POST", "/voice/api/studio/voices/{slug}/train", "Queue a training (409 while no trainer runs)", '{"epochs": 10}'],
+    ["GET", "/voice/api/studio/voices/{slug}/train", "Training progress and log"],
+    ["DELETE", "/voice/api/studio/voices/{slug}/train", "Cancel the training"],
+    ["POST", "/voice/api/studio/voices/{slug}/trial", "Save the training result as trained: <slug>"],
+    ["DELETE", "/voice/api/studio/voices/{slug}/trial", "Discard the training result"],
+  ]],
+];
+let apPicked = "0.0", curl = "";
+const EXAMPLES = JSON.parse($("#apExamples").textContent), EXAMPLE_IDS = { character: 1, chat: 7, scenario: 2, slug: "Wren", n: 0, audio: "8a36b9d3291f10cb3e329b54fa4ff861" };
+const STATUS = { 200: "OK", 201: "Created", 202: "Accepted" };
+/** The picked address's example: what is sent, what comes back, and the same as a curl command. */
+function showExample() {
+  const [g, i] = apPicked.split(".").map(Number), [method, raw, , body] = ENDPOINTS[g][1][i], x = EXAMPLES[`${method} ${raw}`];
+  const pretty = (v) => JSON.stringify(v, null, 2), ws = method === "WS", req = x.req || (body && JSON.parse(body)), type = x.file || (req && "application/json");
+  const path = (x.path || raw).replace(/\{(\w+)\}/g, (_, k) => EXAMPLE_IDS[k]), url = new URL(path, location.origin).href, quote = (t) => `'${t.replace(/'/g, "'\\''")}'`;
+  $("#apExNote").textContent = x.cut ? "Shortened: a real answer has more in it." : ws ? "One short chat, spoken: > goes to the server, < comes back." : "";
+  $("#apExNote").hidden = !$("#apExNote").textContent;
+  $("#apExReqHead").hidden = $("#apExResHead").hidden = $("#apExRes").hidden = $("#apCurl").hidden = ws;
+  $("#apExReq").style.maxHeight = ws ? "420px" : "";
+  $("#apCard").hidden = ws;
+  if (ws) { $("#apExReq").textContent = x.frames.map(([to, f]) => `${to} ${JSON.stringify(f, null, 1).replace(/\n */g, " ")}`).join("\n\n"); return; }
+  $("#apExReq").textContent = `${method} ${path}` + (type ? `\nContent-Type: ${type}` : "") + (x.file ? "\n\n(the file)" : req ? "\n\n" + pretty(req) : "");
+  const r = x.res, plain = r.type && (r.file || r.text);
+  $("#apExRes").textContent = `${x.status || 200} ${STATUS[x.status || 200]}\nContent-Type: ${plain ? r.type : "application/json"}`
+    + Object.entries((plain && r.headers) || {}).map(([k, v]) => `\n${k}: ${v}`).join("") + "\n\n" + (plain ? r.text || `(${r.file})` : pretty(r));
+  curl = [`curl${method === "GET" ? "" : " -X " + method} ${quote(url)}`, TOKEN && `-H "Authorization: Bearer $PARLEY_TOKEN"`, type && `-H ${quote("Content-Type: " + type)}`,
+    x.file ? "--data-binary @recording" + (x.file === "audio/wav" ? ".wav" : ".m4a") : req && `-d ${quote(JSON.stringify(req))}`, plain && r.file && "-o answer.wav"].filter(Boolean).join(" ");
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* not over plain http from another device */ }
+  const box = document.createElement("textarea");
+  box.value = text; box.style.cssText = "position:fixed;opacity:0"; document.body.append(box); box.select();
+  const ok = document.execCommand("copy");
+  box.remove();
+  return ok;
+}
+function renderEndpoints() {
+  const find = $("#apFind").value.trim().toLowerCase();
+  $("#apList").innerHTML = ENDPOINTS.map(([group, rows], g) => {
+    const list = rows.map((r, i) => [r, i]).filter(([r]) => r.slice(0, 3).some((t) => t.toLowerCase().includes(find)));
+    return list.length ? `<section class="card" style="padding:0;overflow:hidden"><h2 style="margin:0;padding:12px 10px">${esc(group)}</h2>` + list.map(([[m, path, what], i]) => {
+      const inner = `<span class="method ${m}">${m}</span><code>${esc(path)}</code><span class="hint">${esc(what)}</span>`;
+      return `<button type="button" class="ep" data-ep="${g}.${i}" aria-pressed="${apPicked === `${g}.${i}`}">${inner}</button>`;
+    }).join("") + "</section>" : "";
+  }).join("") || `<div class="empty">No endpoint matches.</div>`;
+}
+function showBodyBox() { $("#apBodyBox").hidden = $("#apMethod").value === "GET"; }      // a GET sends no body
+$("#apList").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-ep]");
+  if (!b) return;
+  apPicked = b.dataset.ep;
+  showExample();
+  document.querySelectorAll(".ep[aria-pressed]").forEach((el) => el.setAttribute("aria-pressed", String(el === b)));
+  const [g, i] = apPicked.split(".").map(Number), [method, raw, , body] = ENDPOINTS[g][1][i];
+  if (innerWidth <= 1000) $("#apExample").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (method === "WS") return;
+  let path = raw;
+  if (S.chat != null) path = path.replace("{chat}", S.chat);
+  if ($("#charSel").value) path = path.replace("{character}", $("#charSel").value);
+  $("#apMethod").value = method; $("#apPath").value = path; $("#apBody").value = body || ""; $("#apFile").value = "";
+  showBodyBox();
+  apiOut(""); $("#apStatus").textContent = "";
+  if (method === "GET" && !/\{\w+\}/.test(path)) apiSend(); else $("#apPath").focus({ preventScroll: true });
+});
+let apUrl = "";
+function apiOut(html) { if (apUrl) { URL.revokeObjectURL(apUrl); apUrl = ""; } $("#apOut").innerHTML = html; }
+async function apiSend() {
+  const method = $("#apMethod").value, path = $("#apPath").value.trim();
+  if (!path.startsWith("/") || path.startsWith("//")) return toast("A path on this server, starting with /");
+  const hole = path.match(/\{\w+\}/);
+  if (hole) return toast(`Fill in ${hole[0]} in the path first`);
+  const opts = { method, headers: authHeaders({}) }, file = $("#apFile").files[0], text = $("#apBody").value.trim();
+  if (method !== "GET") {
+    if (file) { opts.body = file; opts.headers["Content-Type"] = file.type || "application/octet-stream"; }
+    else if (text) {
+      try { JSON.parse(text); } catch (e) { return toast("The body is not valid JSON"); }
+      opts.body = text; opts.headers["Content-Type"] = "application/json";
+    }
+  }
+  $("#apStatus").textContent = "Sending…";
+  const t0 = performance.now();
+  let res;
+  try { res = await fetch(path, opts); } catch (e) { $("#apStatus").textContent = "Could not reach the server"; return; }
+  const type = res.headers.get("content-type") || "", ms = Math.round(performance.now() - t0);
+  const spoken = res.headers.get("x-spoken-text");
+  $("#apStatus").textContent = `${res.status} ${res.statusText} · ${type.split(";")[0] || "no body"} · ${ms} ms`;
+  if (/^(audio|image)\//.test(type)) {
+    const blob = await res.blob();
+    apiOut("");
+    apUrl = URL.createObjectURL(blob);
+    const name = path.split("?")[0].split("/").pop() || "download";
+    $("#apOut").innerHTML = (type.startsWith("audio/") ? `<audio controls autoplay src="${apUrl}"></audio>` : `<img src="${apUrl}" alt="">`)
+      + `<p class="hint" style="margin:6px 0 0">${(blob.size / 1024).toFixed(1)} KB · <a href="${apUrl}" download="${esc(name)}">Download</a>`
+      + (spoken ? ` · spoken as: ${esc(decodeURIComponent(spoken))}` : "") + "</p>";
+    return;
+  }
+  let body = await res.text();
+  if (type.includes("json")) { try { body = JSON.stringify(JSON.parse(body), null, 2); } catch (e) { /* as sent */ } }
+  const cut = body.length > 200000;
+  apiOut(`<pre class="log"></pre>`);
+  $("#apOut pre").textContent = (cut ? body.slice(0, 200000) + "\n… (cut: the rest is " + (body.length - 200000) + " characters)" : body) || "(empty)";
+}
+
+/* ---------- wiring ---------- */
+$("#charSel").onchange = () => { fillChats(); showCharacter(); controls(); };
+$("#chatSel").onchange = controls;
+$("#mood").onclick = () => { setPanel(true); setTab("character"); $("#attBox").scrollIntoView({ block: "center" }); $("#attScore").focus(); };
+$("#attScore").onchange = (e) => send({ type: "attitude.set", score: Number(e.target.value) });
+$("#profileSel").onchange = (e) => send({ type: "profile.set", profile: e.target.value });
+$("#modelSel").onchange = (e) => { if (e.target.value) send({ type: "model.select", model: e.target.value }); };
+$("#startBtn").onclick = start;
+$("#stopBtn").onclick = () => send({ type: "session.stop" });
+$("#cardFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importCard(f); };
+const picked = () => Number($("#charSel").value);
+$("#exportChar").onclick = () => exportCard(picked());
+$("#delChar").onclick = () => deleteCharacter(picked());
+$("#editChar").onclick = () => openEditor("edit", picked());
+$("#newChar").onclick = $("#chNew").onclick = () => openEditor("new");
+$("#chFind").oninput = showCharacters;
+$("#chLib").onclick = openLibrary;
+$("#lbFind").oninput = showLibrary;
+$("#lbList").onclick = onLibraryButton;
+$("#lbClose").onclick = () => $("#libDlg").close();
+$("#libDlg").addEventListener("close", stopListening);
+$("#chList").onclick = onCharacterButton;
+$("#charForm").addEventListener("submit", (e) => { e.preventDefault(); saveCharacter(false); });
+$("#charForm").addEventListener("change", () => { if (ED.discardAt) { ED.discardAt = 0; charDlgNote(""); } });
+$("#charForm").addEventListener("input", (e) => { if (e.target.tagName === "TEXTAREA") countChars(); if (ED.discardAt) { ED.discardAt = 0; charDlgNote(""); } });
+$("#charDlgCopy").onclick = () => saveCharacter(true);
+$("#charDlgCancel").onclick = () => closeEditor();
+$("#charDlg").addEventListener("cancel", closeEditor);                 // Esc
+$("#charDlg").addEventListener("close", () => { if (!$("#charDlg").open) { ED.mode = null; ED.waiting = null; } });   // the event comes late: it may be open again
+$("#delDlgCancel").onclick = () => $("#delDlg").close();
+$("#scenSel").onchange = controls;
+$("#snNew").onclick = () => openScenario();
+$("#snList").onclick = onScenarioButton;
+$("#snLoreAdd").onclick = () => addLore().focus();
+$("#scenForm").addEventListener("submit", (e) => { e.preventDefault(); saveScenario(false); });
+$("#scenForm").addEventListener("input", () => { countChars($("#scenForm")); scenEdited(); });
+$("#scenDlgCopy").onclick = () => saveScenario(true);
+$("#scenDlgCancel").onclick = () => closeScenario();
+$("#scenDlg").addEventListener("cancel", closeScenario);               // Esc
+$("#scenDlg").addEventListener("close", () => { if (!$("#scenDlg").open) SN.open = null; });
+$("#sayForm").onsubmit = say;
+$("#btnInterrupt").onclick = () => send({ type: "interrupt" });
+$("#btnRegen").onclick = () => command("regenerate");
+$("#btnContinue").onclick = () => command("continue");
+$("#btnRollback").onclick = () => command("rollback");
+$("#btnNew").onclick = () => command("new_chat");
+$("#evSend").onclick = () => {
+  const ev = { type: "event", route: $("#evRoute").value, text: $("#evText").value.trim(), key: $("#evKey").value.trim(),
+               priority: $("#evPriority").value, source: $("#evSource").value.trim() };
+  if (ev.route === "say" || ev.route === "narrate") ev.exact = $("#evExact").checked;
+  if (send(ev) && ["react", "say", "narrate"].includes(ev.route)) S.t0 = performance.now();
+  if (ev.route === "note" || ev.route === "react") addLine(filled(ev.text));
+};
+$("#ctxSet").onclick = () => {
+  const ttl = parseFloat($("#ctxTtl").value);
+  const msg = { type: "context.set", key: $("#ctxKey").value.trim(), text: $("#ctxText").value, position: $("#ctxPos").value, when: $("#ctxWhen").value.trim() };
+  if (ttl > 0) msg.ttl = ttl;
+  if (send(msg)) toast(`Context '${msg.key}' set`);
+};
+$("#ctxClear").onclick = () => { if (send({ type: "context.clear", key: $("#ctxKey").value.trim() })) toast("Context cleared"); };
+$("#ctxClearPrefix").onclick = () => { if (send({ type: "context.clear", prefix: $("#ctxKey").value.trim() })) toast("Contexts cleared"); };
+$("#flApply").onclick = () => send({ type: "flags.set", set: listSplit($("#flSet").value), clear: listSplit($("#flClear").value) });
+$("#acDeclare").onclick = () => {
+  let actions;
+  try { actions = JSON.parse($("#acJson").value.trim() || "[]"); }
+  catch (e) { toast("Actions: that is not valid JSON"); return; }
+  send({ type: "actions.declare", actions });
+};
+$("#btnPrompt").onclick = showPrompt;
+$("#micBtn").addEventListener("pointerdown", micDown);
+for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("#micBtn").addEventListener(ev, micUp);
+$("#micBtn").addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!e.repeat) micDown(); } });
+$("#micBtn").addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); micUp(); } });
+$("#micBtn").addEventListener("contextmenu", (e) => e.preventDefault());
+$("#speakToggle").checked = P.on;
+$("#speakToggle").onchange = (e) => setSpeak(e.target.checked);
+for (const id of ["#voiceSel", "#fxSel", "#rateIn", "#pitchIn", "#volumeIn"]) $(id).onchange = saveVoice;
+$("#voiceReload").onclick = reloadVoices;
+$("#voicesRetry").onclick = openVoices;
+$("#svcRefresh").onclick = refreshServices;
+$("#tryGo").onclick = tryVoice;
+$("#vcGo").onclick = convertVoice;
+$("#vcFile").onchange = readyToConvert;
+$("#spGo").onclick = showSpoken;
+$("#apSend").onclick = apiSend;
+$("#apClear").onclick = () => { $("#apBody").value = ""; $("#apFile").value = ""; apiOut(""); $("#apStatus").textContent = ""; };
+$("#apPath").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apiSend(); } });
+$("#apFind").oninput = renderEndpoints;
+$("#apCurl").onclick = async () => toast(await copyText(curl) ? "Copied" : "Could not copy: select the text instead");
+$("#apMethod").onchange = showBodyBox;
+window.addEventListener("hashchange", showView);
+$("#railBtn").onclick = () => { const on = !document.body.classList.contains("rail"); setRail(on); keep(RAIL_KEY, on ? "1" : "0"); };
+$("#railModel").onclick = () => { setRail(false); $("#modelSel").focus(); };
+$("#navBtn").onclick = () => setNav(true);
+$("#scrim").onclick = () => setNav(false);
+document.querySelectorAll(".side a").forEach((a) => a.addEventListener("click", () => setNav(false)));
+$("#panelBtn").onclick = () => { const open = !$("#view-chat").classList.contains("open"); setPanel(open); if (WIDE.matches) keep("parley.panel", open ? "1" : "0"); };
+$("#panelX").onclick = () => { setPanel(false); $("#panelBtn").focus(); };
+$("#chatChange").onclick = () => { $("#view-chat").classList.toggle("setup-open"); };
+WIDE.addEventListener("change", () => setPanel(WIDE.matches && kept("parley.panel") !== "0"));
+$("#chatPanel .tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) setTab(b.id.slice(4)); });
+$("#chatPanel .tabs").addEventListener("keydown", (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  setTab(TABS[(TABS.indexOf(panelTab) + step + TABS.length) % TABS.length]); $("#tab-" + panelTab).focus();
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#charMenu > summary")) $("#charMenu").open = false; });
+$("#wireClear").onclick = () => { S.wire = []; $("#wire").textContent = ""; };
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;      // a popup's own Esc
+  if (document.body.classList.contains("nav-open")) { setNav(false); $("#navBtn").focus(); }
+  else if ($("#charMenu").open) { $("#charMenu").open = false; $("#charMenu > summary").focus(); }
+  else if (S.chat && S.state !== "idle") send({ type: "interrupt" });
+  else if (!WIDE.matches) setPanel(false);
+});
+
+setRail(kept(RAIL_KEY) !== null ? kept(RAIL_KEY) === "1" : innerWidth < 1200);
+setPanel(WIDE.matches && kept("parley.panel") !== "0");
+setTab("character");
+showBodyBox();
+controls();
+connect();
+loadInfo();
+showView();
+setInterval(loadInfo, 15000);
+</script>
+</body>
+</html>

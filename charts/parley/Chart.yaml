@@ -1,0 +1,6 @@
+apiVersion: v2
+name: parley
+description: Parley's services on one machine's Kubernetes (k3s), with one address for all of them
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

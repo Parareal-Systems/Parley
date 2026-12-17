@@ -1,0 +1,60 @@
+{{- $me := dict "ctx" . "name" "registry" -}}
+{{- /* k3s has its own image store and can't see Docker's. ./ParleyCluster.sh pushes Parley's images
+       here, and k3s pulls them, both through 127.0.0.1 (where plain http is allowed). */ -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: registry
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.registry.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "parley.selector" $me | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "parley.labels" $me | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: registry
+          image: {{ .Values.registry.image }}
+          securityContext:
+            {{- include "parley.appSecurity" . | nindent 12 }}
+          env:
+            - name: OTEL_TRACES_EXPORTER
+              value: none
+          ports:
+            - name: http
+              containerPort: 5000
+              hostPort: {{ .Values.registry.port }}
+              hostIP: 127.0.0.1
+          readinessProbe:
+            httpGet:
+              path: /v2/
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: images
+              mountPath: /var/lib/registry
+      volumes:
+        - name: images
+          persistentVolumeClaim:
+            claimName: registry

@@ -1,0 +1,18 @@
+# The brain's third-party dependencies. Pinned to the versions the test suite last passed with;
+# bump deliberately and re-run it.
+#
+# HTTP + WebSocket server and the LLM client (server.py, llm.py, voice.py):
+aiohttp==3.14.5
+# Speech input (whisper.py, resample.py): Whisper on the CPU through CTranslate2, the bundled
+# Silero VAD through onnxruntime. All MIT, numpy BSD-3. The rest is what faster-whisper itself
+# needs: tokenizers and huggingface_hub (Apache-2.0), tqdm (MPL-2.0/MIT) and av (PyAV, BSD-3; its
+# wheel bundles FFmpeg, including GPL x264/x265 libraries. faster-whisper imports it; the brain
+# never decodes files with it).
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+onnxruntime==1.32.0
+numpy==2.4.6
+tokenizers==0.23.3
+huggingface_hub==2.7.0
+av==18.1.1
+tqdm==4.70.1

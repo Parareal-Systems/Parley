@@ -1,0 +1,116 @@
+{{- $me := dict "ctx" . "name" "manage" -}}
+{{- /* Headlamp: logs, start/stop (Scale, 1 or 0) and restart (delete the pod) of this namespace's
+       services.
+       Its own pod has no rights. Every request needs a token, and nginx adds the one below to
+       requests for manage.<domain> that come from that page itself. */ -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: manage
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: manage-token
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+  annotations:
+    kubernetes.io/service-account.name: manage
+type: kubernetes.io/service-account-token
+---
+# No Secrets (the provider keys are in one), no shell in the pods.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: manage
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, endpoints, events, configmaps, persistentvolumeclaims]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, deployments/scale, replicasets]
+    verbs: [get, list, watch]
+  # Scaling only. The right to change a Deployment itself would be the right to mount this machine's
+  # disk in a pod, that is, root. Restarting is deleting the pod: its Deployment makes a new one.
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    verbs: [patch, update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: manage
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: manage
+subjects:
+  - kind: ServiceAccount
+    name: manage
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manage
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "parley.selector" $me | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "parley.labels" $me | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+        - name: headlamp
+          image: {{ .Values.manage.image }}
+          securityContext:
+            {{- include "parley.appSecurity" . | nindent 12 }}
+          args: ["-in-cluster", "-plugins-dir=/headlamp/plugins"]
+          ports:
+            - name: http
+              containerPort: 4466
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: manage
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  selector:
+    {{- include "parley.selector" $me | nindent 4 }}
+  ports:
+    - name: http
+      port: 4466
+      targetPort: http

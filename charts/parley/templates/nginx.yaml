@@ -1,0 +1,211 @@
+{{- $me := dict "ctx" . "name" "nginx" -}}
+{{- $domain := .Values.domain -}}
+{{- $ip := .Values.addresses -}}
+{{- $lan := include "parley.lan" . | fromJson -}}
+{{- /* Each site: its key in addresses and lan.ports, its address, its name, and the Service behind it.
+       One with "token" gets the manage token, so it is never served on the network address. */ -}}
+{{- $sites := list
+  (dict "key" "home" "ip" $ip.home "host" $domain "to" "brain:8770" "title" "The brain")
+  (dict "key" "studio" "ip" $ip.studio "host" (printf "studio.%s" $domain) "to" "brain:8770" "title" "The brain")
+  (dict "key" "voice" "ip" $ip.voice "host" (printf "voice.%s" $domain) "to" "voice:8765" "title" "The voice service")
+  (dict "key" "llm" "ip" $ip.llm "host" (printf "llm.%s" $domain) "to" "llm:8771" "title" "The language model server")
+  (dict "key" "mcp" "ip" $ip.mcp "host" (printf "mcp.%s" $domain) "to" "mcp:8772" "title" "The MCP server")
+  (dict "key" "manage" "ip" $ip.manage "host" (printf "manage.%s" $domain) "to" "manage:4466" "title" "The management page" "token" true)
+-}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+data:
+  parley.conf.template: |
+    {{- .Files.Get "files/nginx.conf" | replace "__HOME__" $ip.home | nindent 4 }}
+    {{- range $sites }}
+    server {
+        # Plain http needs no certificate on this machine. https is for the microphone, which browsers
+        # allow on secure pages only.
+        listen 8080;
+        listen 8443 ssl;
+        http2 on;
+        server_name {{ .ip }} {{ .host }};
+        if ($foreign) { return 403; }
+        # No other site may show this page inside its own.
+        add_header Content-Security-Policy "frame-ancestors 'self'" always;
+        location / {
+            {{- if .token }}
+            # proxy_set_header here replaces the ones above, so they are repeated.
+            proxy_set_header Host $site;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header Authorization "Bearer ${MANAGE_TOKEN}";
+            {{- end }}
+            proxy_pass http://{{ .to }};
+        }
+        error_page 502 504 = @down;
+        location @down {
+            default_type text/html;
+            return 503 '<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Not running</title><body style="font:16px/1.5 system-ui;margin:3rem auto;max-width:34rem;padding:0 1rem"><h1 style="font-size:1.3rem">{{ .title }} is not running</h1><p>It is stopped or still starting. Reload in a moment, {{ if .token }}or see <b>kubectl -n {{ $.Release.Namespace }} get pods</b>{{ else }}or start it on the <a href="{{ include "parley.managePage" $ }}">management page</a> (Scale to 1){{ end }}.</p>';
+        }
+    }
+    {{- end }}
+    {{- if $lan }}
+    {{- $home := printf "http://%s:%v" $lan.ip $lan.ports.home }}
+
+    # The network address (PARLEY_LAN), one port per page. Any other name on these ports: only where to go.
+    server {
+        {{- range $sites }}
+        listen {{ index $lan.ports .key }} default_server;
+        {{- end }}
+        server_name _;
+        default_type text/plain;
+        return 404 "Parley is at {{ $home }}/\n";
+    }
+    {{- range $sites }}
+    server {
+        listen {{ index $lan.ports .key }};
+        server_name {{ $lan.ip }};
+        if ($foreign) { return 403; }
+        add_header Content-Security-Policy "frame-ancestors 'self'" always;
+        {{- if .token }}
+        # It can stop services and read their logs: never here.
+        location / {
+            default_type text/html;
+            return 200 '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>On the server only</title><body style="font:16px/1.5 system-ui;margin:3rem auto;max-width:34rem;padding:0 1rem"><h1 style="font-size:1.3rem">Only on the machine Parley runs on</h1><p>Logs, start and stop are not open to the network. On that machine they are at <b>http://{{ .ip }}/</b>.</p>';
+        }
+        {{- else }}
+        {{- if eq .to "brain:8770" }}
+        location = /api/info {
+            # Its links (PARLEY_LINKS) lead to the cluster addresses, which only this machine reaches.
+            # They can be rewritten only uncompressed. proxy_set_header here replaces the ones above, so
+            # they are repeated.
+            proxy_pass http://{{ .to }};
+            proxy_set_header Accept-Encoding "";
+            proxy_set_header Host $site;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            sub_filter_once off;
+            sub_filter_types application/json;
+            {{- range $sites }}
+            sub_filter "//{{ .ip }}" "//{{ $lan.ip }}:{{ index $lan.ports .key }}";
+            {{- end }}
+        }
+        {{- end }}
+        location / {
+            proxy_pass http://{{ .to }};
+        }
+        error_page 502 504 = @down;
+        location @down {
+            default_type text/html;
+            return 503 '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Not running</title><body style="font:16px/1.5 system-ui;margin:3rem auto;max-width:34rem;padding:0 1rem"><h1 style="font-size:1.3rem">{{ .title }} is not running</h1><p>It is stopped or still starting. Reload in a moment, or start it on the machine Parley runs on.</p>';
+        }
+        {{- end }}
+    }
+    {{- end }}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  replicas: 1
+  # The network ports can be held by one pod at a time, so the old one goes first. Not Recreate: Helm
+  # can't switch an installed Deployment to that (server-side apply keeps the old rollingUpdate).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "parley.selector" $me | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "parley.labels" $me | nindent 8 }}
+      annotations:
+        parley/config: {{ print (.Files.Get "files/nginx.conf") ($sites | toJson) ($lan | toJson) | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+      containers:
+        - name: nginx
+          image: {{ .Values.nginx.image }}
+          securityContext:
+            {{- include "parley.appSecurity" . | nindent 12 }}
+          env:
+            - name: NGINX_ENVSUBST_FILTER
+              value: ^MANAGE_TOKEN$
+            - name: MANAGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: manage-token
+                  key: token
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+            {{- range $site, $port := $lan.ports }}
+            - name: lan-{{ $site }}
+              containerPort: {{ $port }}
+              hostPort: {{ $port }}
+              hostIP: {{ $lan.ip }}
+            {{- end }}
+          readinessProbe:
+            tcpSocket:
+              port: https
+            periodSeconds: 5
+          volumeMounts:
+            - name: templates
+              mountPath: /etc/nginx/templates
+              readOnly: true
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+      volumes:
+        - name: templates
+          configMap:
+            name: nginx
+        - name: conf
+          emptyDir: {}
+        - name: tls
+          secret:
+            secretName: tls
+            defaultMode: 0440
+# Cluster addresses, one per site, so a page needs no port and no name. Nothing else leads here but the
+# network ports above (PARLEY_LAN): no ingress, no tunnel.
+{{- range $site, $address := $ip }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ eq $site "home" | ternary "nginx" (printf "nginx-%s" $site) }}
+  labels:
+    {{- include "parley.labels" $me | nindent 4 }}
+spec:
+  type: ClusterIP
+  clusterIP: {{ $address }}
+  selector:
+    {{- include "parley.selector" $me | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: https
+      port: 443
+      targetPort: https
+{{- end }}

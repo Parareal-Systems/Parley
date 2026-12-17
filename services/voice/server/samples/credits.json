@@ -1,0 +1,42 @@
+{
+ "Belfast_Lively.wav": {
+  "title": "CSTR VCTK Corpus 0.92, speaker p238",
+  "source": "https://datashare.ed.ac.uk/handle/10283/3443",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "Voice recording: speaker p238 of the CSTR VCTK Corpus 0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, The Centre for Speech Technology Research (https://doi.org/10.7488/ds/2645), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: sentences joined, levels matched, low rumble filtered out, converted to 44.1 kHz.",
+  "text": "There is, according to legend, a boiling pot of gold at one end. When a man looks for something beyond his reach, his friends say he is looking for the pot of gold at the end of the rainbow."
+ },
+ "Indian_Lively.wav": {
+  "title": "CSTR VCTK Corpus 0.92, speaker p248",
+  "source": "https://datashare.ed.ac.uk/handle/10283/3443",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "Voice recording: speaker p248 of the CSTR VCTK Corpus 0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, The Centre for Speech Technology Research (https://doi.org/10.7488/ds/2645), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: sentences joined, levels matched, low rumble filtered out, converted to 44.1 kHz.",
+  "text": "There is, according to legend, a boiling pot of gold at one end. When a man looks for something beyond his reach, his friends say he is looking for the pot of gold at the end of the rainbow."
+ },
+ "Irish_Deep.wav": {
+  "title": "CSTR VCTK Corpus 0.92, speaker p245",
+  "source": "https://datashare.ed.ac.uk/handle/10283/3443",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "Voice recording: speaker p245 of the CSTR VCTK Corpus 0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, The Centre for Speech Technology Research (https://doi.org/10.7488/ds/2645), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: sentences joined, levels matched, low rumble filtered out, converted to 44.1 kHz.",
+  "text": "There is, according to legend, a boiling pot of gold at one end. People look, but no one ever finds it. When a man looks for something beyond its reach, his friends say he is looking for the pot of gold at the end of the rainbow."
+ },
+ "Scottish_Lilting.wav": {
+  "title": "CSTR VCTK Corpus 0.92, speaker p260",
+  "source": "https://datashare.ed.ac.uk/handle/10283/3443",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "Voice recording: speaker p260 of the CSTR VCTK Corpus 0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, The Centre for Speech Technology Research (https://doi.org/10.7488/ds/2645), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: sentences joined, levels matched, low rumble filtered out, converted to 44.1 kHz.",
+  "text": "To the Hebrews it was a token that there would be no more universal floods. The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain. The Norsemen considered the rainbow as a bridge over which the gods passed from earth to their home in the sky."
+ },
+ "Wren.wav": {
+  "title": "CSTR VCTK Corpus 0.92, speaker p362",
+  "source": "https://datashare.ed.ac.uk/handle/10283/3443",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "Voice recording: speaker p362 of the CSTR VCTK Corpus 0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, The Centre for Speech Technology Research (https://doi.org/10.7488/ds/2645), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: sentences joined, levels matched, low rumble filtered out, converted to 44.1 kHz.",
+  "text": "Sure, this is a very important event for me. I had never done anything like it before. We've always had three options, and none of them are perfect. In saying that, you just have to get on with it. However, the story has a happy ending."
+ }
+}

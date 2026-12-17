@@ -1,0 +1,26 @@
+{{- /* For https (nginx.yaml): made on the first install and kept until the addresses or the domain change.
+       The authority that signs it exists only while Helm runs; its key is never stored. */ -}}
+{{- $names := list .Values.domain (printf "*.%s" .Values.domain) -}}
+{{- $ips := list -}}
+{{- range .Values.addresses }}{{ $ips = append $ips . }}{{ end -}}
+{{- $for := concat $names $ips | join "," -}}
+{{- $old := lookup "v1" "Secret" .Release.Namespace "tls" -}}
+{{- $data := dict -}}
+{{- if and $old (eq $for (dig "metadata" "annotations" "parley/for" "" $old)) -}}
+{{- $data = $old.data -}}
+{{- else -}}
+{{- $ca := genCA "Parley" 3650 -}}
+{{- $cert := genSignedCert .Values.domain $ips $names 3650 $ca -}}
+{{- $data = dict "tls.crt" (b64enc $cert.Cert) "tls.key" (b64enc $cert.Key) "ca.crt" (b64enc $ca.Cert) -}}
+{{- end -}}
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/tls
+metadata:
+  name: tls
+  labels:
+    {{- include "parley.labels" (dict "ctx" . "name" "nginx") | nindent 4 }}
+  annotations:
+    parley/for: {{ $for | quote }}
+data:
+  {{- toYaml $data | nindent 2 }}
