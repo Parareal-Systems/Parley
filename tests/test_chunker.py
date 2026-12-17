@@ -245,6 +245,15 @@ class SpeakerLabels(unittest.TestCase):
         self.assertEqual([c.text for c in chunks], ["I miss it.", "But spring is coming soon enough."])
         self.assertEqual([c.emotion for c in chunks], ["sad", "happy"])
 
+    def test_label_after_an_emotion_tag(self):
+        for step in (1, 3, 50):
+            chunks, _ = stream("[happy] Wren: Oh, I'm terrible on boats, honestly. [sad] **Wren:** So sorry.",
+                               step=step, speakers=["Wren"])
+            self.assertEqual([(c.emotion, c.text) for c in chunks],
+                             [("happy", "Oh, I'm terrible on boats, honestly."), ("sad", "So sorry.")])
+        self.assertEqual(display_text("[nervous] Wren: Oh no.", ["Wren"]), "Oh no.")
+        self.assertEqual(display_text("[happy] I told Wren: no.", ["Wren"]), "I told Wren: no.")
+
     def test_the_name_inside_a_sentence_stays(self):
         chunks, _ = stream("I'm Wren: plant doctor, tea maker and bad pun specialist.", speakers=["Wren"])
         self.assertEqual(chunks[0].text, "I'm Wren: plant doctor, tea maker and bad pun specialist.")
@@ -264,3 +273,5 @@ class SpeakerLabels(unittest.TestCase):
         self.assertEqual(strip_labels("Wren: [happy] Hi.\nWren: Bye now.", ["Wren"]), "[happy] Hi.\nBye now.")
         self.assertEqual(strip_labels("I'm Wren: hi.", ["Wren"]), "I'm Wren: hi.")
         self.assertEqual(strip_labels("Wren: hi.", []), "Wren: hi.")
+        self.assertEqual(strip_labels("[happy] Wren: Hi.\n[sad] **Wren:** Bye.", ["Wren"]), "[happy] Hi.\n[sad] Bye.")
+        self.assertEqual(strip_labels("[happy] I told Wren: no.", ["Wren"]), "[happy] I told Wren: no.")

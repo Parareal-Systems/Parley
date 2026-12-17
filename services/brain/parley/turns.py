@@ -59,12 +59,12 @@ from datetime import datetime
 from . import log
 from . import actions as act
 from .chatstate import Contexts, Flags, StateError
-from .chunker import Chunk, SentenceChunker, display_text, split_text, strip_labels
+from .chunker import TAG_RE, Chunk, SentenceChunker, display_text, label_re, split_text, strip_labels
 from .config import PROFILES
 from .cards import card_model
 from .models import ModelError, ModelUnavailable
-from .prompt import (CONTINUE_INSTRUCTION, REPEAT_INSTRUCTION, REPEAT_WINDOW, Budgets, PromptBuilder, follow_instruction,
-                     line_words, macros, narrate_instruction, say_instruction)
+from .prompt import (CONTINUE_INSTRUCTION, OWN_WORDS_INSTRUCTION, REPEAT_INSTRUCTION, REPEAT_WINDOW, Budgets,
+                     PromptBuilder, follow_instruction, line_words, macros, narrate_instruction, say_instruction)
 from .providers import system_role_for
 from .scenarios import lore_book, scenario_view
 from . import attitude as att
@@ -138,7 +138,10 @@ class Reply:
     who: dict | None = None                        # the character who speaks it (None: a narration)
     repeats: list = field(default_factory=list)    # the words of the lines it must not be (empty: no check)
     held: list = field(default_factory=list)       # (chunk, task) that could still be a repeat, not sent yet
-    again: bool = False                            # written again because the first try was a repeat
+    again: str = ""                                # why it was written again: "repeat" or "speaker" (first try)
+    others: object = None                          # group: the other characters' name labels, while checked
+    wrong: bool = False                            # it began with another character's name label
+    labels: list = field(default_factory=list)     # the name labels cut from it (default: the speaker's)
 
 
 def heard_from_playback(text: str, chunks: list[dict], reports: list[dict], assumed=()) -> str:
@@ -303,8 +306,9 @@ class ChatRuntime:
     async def _pick(self, line: str, model, fallback: dict, skip_id: int | None = None) -> dict:
         """Who answers `line` in a group chat when it names nobody: one short LLM request (group.py),
         else `fallback` (whoever spoke last)."""
-        names = [self.name_of(c) for c in self.cast]
-        request = grp.pick_messages(self.user_name, [(self.name_of(c), self.card_of(c)) for c in self.cast],
+        order = [fallback] + [c for c in self.cast if not self.is_same(c, fallback)]   # a small model leans first
+        names = [self.name_of(c) for c in order]
+        request = grp.pick_messages(self.user_name, [(self.name_of(c), self.card_of(c)) for c in order],
                                     self._recent_lines(skip_id), self.name_of(fallback), line)
         extra = {"dry_multiplier": 0} if self.settings.llm_dry_multiplier > 0 else {}   # no penalty for a name
         t0 = time.monotonic()
@@ -427,12 +431,13 @@ class ChatRuntime:
         return scenario_view(self.store.get_scenario(scenario_id)) if scenario_id else None
 
     def build_prompt(self, kind: str = "reply", events: list[dict] = (), line: str | None = None, model=None,
-                     again: bool = False, who: dict | None = None, after: str = ""):
+                     again: bool = False, who: dict | None = None, after: str = "", own_words: bool = False):
         """The prompt for a turn of `kind`. `line`: what a prompted `say` is about, or what a
         narrator turn narrates; its instruction goes in the tail and is never stored. `model`
         (default: the current one) decides the system role: hosted models get a native one.
         `again`: the first try repeated a line, so the tail asks for new words. `who`: the character
-        who speaks (default: the main one). `after`: for a follow-up, whose line it answers."""
+        who speaks (default: the main one). `after`: for a follow-up, whose line it answers.
+        `own_words`: the first try began with another character's name, so the tail asks for this one's."""
         flags = self.flag_names()
         contexts = [c.to_dict() for c in self.contexts.active(flags)]
         scenario = self.scenario()
@@ -447,6 +452,8 @@ class ChatRuntime:
             instruction = follow_instruction(after)
         if again:
             instruction = " ".join(i for i in (instruction, REPEAT_INSTRUCTION) if i)
+        if own_words:
+            instruction = " ".join(i for i in (instruction, OWN_WORDS_INSTRUCTION) if i)
         summary = self.summary()
         if model is None and self.hub.models is not None:
             model = self.own_model() or self.hub.models.chosen()
@@ -612,6 +619,8 @@ class ChatRuntime:
             self.store.add_message(self.chat_id, "user", self.user_name, text, meta=meta)
             if reply:                           # a waiting line goes after this reply
                 who = self.named(text) if self.group else self.character
+                if who is None and grp.is_short(text):
+                    who = self.last_speaker()   # "And then?": carries on with whoever spoke last
                 self._start_turn("reply", who=who, pick=text if who is None else "")
             else:
                 await self.set_state("idle")
@@ -1146,7 +1155,7 @@ class ChatRuntime:
             cur = self.current = Reply(msg["id"], kind, t0, SentenceChunker(speakers=[speaker]), voiced=voiced,
                                        timeline=Timeline(self.settings.playback_grace),
                                        params=self.voice_settings(kind, who) if voiced else {}, speaker=speaker,
-                                       who=None if narration else who)
+                                       who=None if narration else who, labels=[speaker])
             if prompt is not None:
                 cur.model = self.last_model = model
             await self.broadcast({"type": "reply.start", "message_id": cur.id, "speaker": speaker,
@@ -1161,6 +1170,8 @@ class ChatRuntime:
                                                    if narration or not self.is_same(c, who)]
                 if not narration:
                     cur.repeats = self.recent_lines(who)
+                    if self.group:          # a reply that opens with another's name is that one's line
+                        cur.others = label_re([self.name_of(c) for c in self.cast if not self.is_same(c, who)])
                 while True:
                     stream = self.llm.stream(prompt.messages, max_tokens=self.settings.llm_max_tokens,
                                              stop=stop, model=model)
@@ -1174,14 +1185,24 @@ class ChatRuntime:
                                 break
                         else:
                             self._queue_chunks(cur, cur.chunker.flush(), limit)
-                    if not cur.held:
+                    if cur.held:
+                        # All of it is one of the last lines, or the start of one: a reply loop. Nothing of
+                        # it went out. Write it again once, asking for new words; the events are stored by now.
+                        log(f"[turn] chat {self.chat_id} #{cur.id}: the reply repeats one of the last "
+                            f"{REPEAT_WINDOW} lines; writing it again")
+                        self._restart(cur, "repeat")
+                    elif cur.wrong:
+                        # It opened with another character's name: that one's line. Nothing went out. Write
+                        # it again once, asking for this character's own words; a name then is cut.
+                        log(f"[turn] chat {self.chat_id} #{cur.id}: {speaker}'s reply began as another "
+                            "character's line; writing it again")
+                        self._restart(cur, "speaker")
+                        cur.labels = [self.name_of(c) for c in self.cast]
+                        cur.chunker = SentenceChunker(speakers=cur.labels)
+                    else:
                         break
-                    # All of it is one of the last lines, or the start of one: a reply loop. Nothing of
-                    # it went out. Write it again once, asking for new words; the events are stored by now.
-                    log(f"[turn] chat {self.chat_id} #{cur.id}: the reply repeats one of the last "
-                        f"{REPEAT_WINDOW} lines; writing it again")
-                    self._restart(cur)
-                    prompt = self.build_prompt(kind, (), line, model=model, again=True, who=who, after=after)
+                    prompt = self.build_prompt(kind, (), line, model=model, again=cur.again == "repeat", who=who,
+                                               after=after, own_words=cur.again == "speaker")
                 self._decide_after(cur, events)
             cur.queue.put_nowait(None)
             await cur.sender                    # every chunk is out (each once its audio was ready)
@@ -1298,6 +1319,9 @@ class ChatRuntime:
         for c in chunks:
             if limit and len(cur.queued) >= limit:
                 break
+            if cur.others is not None and not cur.queued and self._begins_as_another(cur):
+                cur.wrong = True                # nothing of it is queued: `_run_turn` writes it again
+                return True
             if cur.first_text is None:
                 cur.first_text = time.monotonic()
             cur.queued.append(c)
@@ -1321,15 +1345,22 @@ class ChatRuntime:
         return cur.limited
 
     @staticmethod
-    def _restart(cur: Reply):
-        """Forget a reply whose chunks were all held, to write it again without a check."""
+    def _begins_as_another(cur: Reply) -> bool:
+        """Whether the reply opens, after an emotion tag if any, with another character's name label."""
+        raw = cur.chunker.raw.lstrip()
+        tag = TAG_RE.match(raw)
+        return cur.others.match(raw[tag.end():] if tag else raw) is not None
+
+    @staticmethod
+    def _restart(cur: Reply, why: str):
+        """Forget a reply none of whose chunks went out, to write it again without a check."""
         for _chunk, task in cur.held:
             if task is not None:
                 task.cancel()
                 cur.tts.remove(task)
-        cur.held, cur.repeats, cur.queued = [], [], []
+        cur.held, cur.repeats, cur.queued, cur.others, cur.wrong = [], [], [], None, False
         cur.chunker = SentenceChunker(speakers=[cur.speaker])
-        cur.first_text, cur.limited, cur.again = None, False, True
+        cur.first_text, cur.limited, cur.again = None, False, why
 
     async def _synth(self, cur: Reply, chunk: Chunk):
         names = None
@@ -1432,7 +1463,7 @@ class ChatRuntime:
         """Store the reply with what has been heard so far; returns that heard text (raw)."""
         now = time.monotonic()
         heard_set = cur.timeline.heard(now)
-        speakers = [cur.speaker or self.char_name]
+        speakers = cur.labels or [cur.speaker or self.char_name]
         heard = strip_labels(heard_text(cur.text, cur.meta["chunks"], heard_set), speakers)
         meta = dict(cur.meta)
         meta["assumed"] = sorted(heard_set - cur.timeline.reported())
@@ -1485,8 +1516,10 @@ class ChatRuntime:
             cur.meta["cancelled"] = True
         if cur.limited:
             cur.meta["limited"] = True
-        if cur.again:
+        if cur.again == "repeat":
             cur.meta["repeat"] = True       # the first try repeated a line and was written again
+        elif cur.again == "speaker":
+            cur.meta["wrong_speaker"] = True    # the first try began as another character's line
         if error:
             cur.meta["error"] = error
         # With audio still to play, the heard text is settled when speech ends; else now.

@@ -103,6 +103,9 @@ Talk like real people in the middle of a conversation, not like hosts or assista
 - each character brings in their own life, opinions and memories, with particular details instead of general remarks;
 - let the length follow the moment: sometimes a few words are enough;
 - no stock phrases, no summing up what {{user}} feels, and don't begin replies the same way."""
+# A group reply that began with another character's name label is written again once with this note
+OWN_WORDS_MARK = "own words, with no name label"
+OWN_WORDS_INSTRUCTION = "Write only {{char}}'s " + OWN_WORDS_MARK + ", and never another character's lines."
 # A follow-up (a second character answers the first before the user speaks again): one turn, in the tail
 FOLLOW_MARK = "answers what"
 FOLLOW_INSTRUCTION = "{{char}} " + FOLLOW_MARK + " {name} just said."

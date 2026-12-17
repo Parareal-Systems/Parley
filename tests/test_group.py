@@ -14,7 +14,7 @@ from parley import group as grp
 from parley.sse import LLMError
 from parley.attitude import ATTITUDE_MARK
 from parley.cards import normalize
-from parley.prompt import FOLLOW_MARK, TAIL_MARK
+from parley.prompt import FOLLOW_MARK, OWN_WORDS_MARK, TAIL_MARK
 from parley.turns import FOLLOW_UP, ProtocolError
 from test_forced import Chat, Voice
 from test_repeats import Scripted
@@ -66,6 +66,9 @@ class GroupChat(Chat):
     def starts(self):
         return [(m["speaker"], m["role"], m["kind"]) for m in self.client.frames("reply.start")]
 
+    def chunks_of(self, message_id):
+        return [c["text"] for c in self.client.frames("reply.chunk") if c["message_id"] == message_id]
+
     def tail(self, request=-1):
         content = self.llm.requests[request]["messages"][-1]["content"]
         return content[content.index(TAIL_MARK):]
@@ -96,9 +99,37 @@ class Group(GroupChat):
         self.assertEqual(states, [("thinking", "Wren"), ("thinking", "Ada"), ("speaking", "Ada"), ("idle", None)])
         await self.turn("And how are you?")                 # nothing in common: whoever spoke last
         self.assertEqual(self.starts()[-1][0], "Ada")
-        await self.rt.event("react", "The plant shop door bell rings.")
+        await self.rt.event("react", "A customer asks about plant shop prices.")
         await self.settle()
         self.assertEqual(self.starts()[-1], ("Wren", "main", "react"))      # events are picked for too
+
+    async def test_a_short_line_goes_to_whoever_spoke_last(self):
+        await self.turn("Ada, tell me about the storm of 1987.")
+        picks = len(self.llm.completions)
+        await self.turn("And then?")
+        await self.turn("Why that one?")
+        self.assertEqual([s[0] for s in self.starts()], ["Ada", "Ada", "Ada"])
+        self.assertEqual(len(self.llm.completions), picks)  # no pick for a short line
+        await self.turn("Who of you likes the rain best?")
+        request = self.llm.completions[-1]["messages"][-1]["content"]
+        self.assertIn("Who is here:\n- Ada", request)     # whoever spoke last is listed first
+        self.assertIn("(Ada or Wren)", request)
+
+    async def test_a_reply_that_begins_as_another_characters_line(self):
+        self.llm = self.rt.llm = Scripted("Wren: Oh, I just thought of something.", "I brought scones today.",
+                                          "[happy] Wren: Shall I put the kettle on?", "Wren: Hm. Kettle, then.")
+        await self.turn("Ada, what did you bring?")         # Wren's line first: written again
+        msg = self.messages()[-1]
+        self.assertEqual((msg["sender"], msg["text"], msg["meta"].get("wrong_speaker")),
+                         ("Ada", "I brought scones today.", True))
+        self.assertIn(OWN_WORDS_MARK, self.tail())
+        self.assertEqual(self.chunks_of(msg["id"]), ["I brought scones today."])
+        await self.turn("Ada, and now?")                    # twice: the name is cut
+        msg = self.messages()[-1]
+        self.assertEqual((msg["text"], msg["heard_text"]), ("Hm. Kettle, then.", "Hm. Kettle, then."))
+        self.assertEqual(self.chunks_of(msg["id"]), ["Hm. Kettle, then."])
+        self.assertNotIn("Wren", json.dumps([c["text"] for c in self.client.frames("reply.chunk")
+                                             if c["message_id"] in (msg["id"], msg["id"] - 2)]))
 
     async def test_without_a_usable_pick_whoever_spoke_last_answers(self):
         await self.turn("Ada, hello.")
