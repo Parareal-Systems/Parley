@@ -37,6 +37,16 @@ Labels such as *happy* or *playful* show the mood a line is said in. The charact
 Parley deletes a chat a few hours after you last used it. See [What is kept](/keeping).
 :::
 
+## Talk to two characters at once
+
+1. Under **Character**, pick the first one. They greet you.
+2. Under **With**, pick the second.
+3. Leave **Chat** on **New chat** and press **Start**.
+
+Say a name to talk to that character: *Ada, how was your day?* When you don't name anyone, Parley picks who fits best, usually whoever you were just talking to. Now and then the other one joins in, when they are mentioned. Each speaks in their own voice.
+
+Each of them has their own feeling about you. The line above the conversation shows the one who is speaking, and the slider in **Details** sets that one's.
+
 ## Start in a certain situation
 
 Leave **Chat** on **New chat**, pick a **Scenario**, and press **Start**. The chat begins in that situation. An earlier chat keeps the scenario it started with. You can [write your own](/scenarios).

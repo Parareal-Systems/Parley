@@ -230,7 +230,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* chat: the conversation, and a panel beside it (over it on a narrow window) */
 .chat { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; position: relative; }
 .talk { display: flex; flex-direction: column; min-height: 0; padding: 20px 24px calc(16px + env(safe-area-inset-bottom)); }
-.setup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px 12px; align-items: end; margin: 4px 0 6px; }
+.setup { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 10px 12px; align-items: end; margin: 4px 0 6px; }
 .setup label { margin: 0; }
 #scenInfo { margin: 0 0 12px; }
 #chatChange { display: none; }
@@ -436,6 +436,7 @@ button.ep:hover:not(:disabled), .ep[aria-pressed=true] { background: var(--soft)
       </div>
       <div class="setup" id="setup">
         <label>Character <select id="charSel"></select></label>
+        <label title="Another character in a new chat: say their name to talk to them">With <select id="withSel"><option value="">Nobody else</option></select></label>
         <label>Chat <select id="chatSel"></select></label>
         <label title="What a new chat starts from, on top of the character's usual situation">Scenario <select id="scenSel"><option value="">None</option></select></label>
         <div class="row">
@@ -1021,16 +1022,19 @@ function handle(msg) {
     case "session.started":
       stopAudio();
       S.chat = msg.chat_id; S.character = msg.character; S.scenario = msg.scenario || null; S.msgs.clear();
+      S.cast = [...new Set((msg.bindings || []).map((b) => b.name).filter(Boolean))];
       $("#transcript").innerHTML = "";
       showFlags(msg.flags);
       showActions(msg.actions);
       fillChats(msg.chat_id);
       showProfile(msg.profile);
-      showAttitude(msg.attitude);
+      S.attitudes = {};
+      for (const a of msg.attitudes || []) S.attitudes[a.name] = a;
+      showAttitude(msg.attitude && { ...msg.attitude, name: msg.character.name, role: (msg.bindings[0] || {}).role });
       $("#view-chat").classList.remove("setup-open");
       controls(); $("#sayText").focus(); break;      // a `history` frame follows
     case "profile": showProfile(msg.profile); break;
-    case "attitude": if (msg.chat_id === S.chat) showAttitude(msg, true); break;
+    case "attitude": if (msg.chat_id === S.chat) { (S.attitudes = S.attitudes || {})[msg.name] = msg; showAttitude(msg, true); } break;
     case "history": showHistory(msg); break;
     case "session.ended":
       if (msg.chat_id === S.chat) { S.chat = null; setState("idle"); stopAudio(); micReset(); showActions([]); controls(); }
@@ -1076,6 +1080,8 @@ const scrollDown = () => { const b = $("#transcript"); b.scrollTop = b.scrollHei
 const chunkHtml = (c) => `<span class="chunk${c.audio ? " voiced" : ""}" data-index="${c.index}" title="chunk ${c.index}${c.emotion ? " · " + esc(c.emotion) : ""}${c.duration ? " · " + c.duration.toFixed(2) + " s" : ""}">${c.emotion ? `<span class="badge">${esc(c.emotion)}</span>` : ""}${esc(c.text)}</span>`;
 
 function replyStart(msg) {
+  const feels = (S.attitudes || {})[msg.speaker];      // in a group chat: how the one who speaks feels
+  if (feels && S.attShown && S.attShown.name !== msg.speaker) showAttitude(feels);
   let m = S.msgs.get(msg.message_id);
   if (m) { m.body.innerHTML = ""; m.chunks = []; }
   else {
@@ -1085,7 +1091,7 @@ function replyStart(msg) {
   }
   m.body.classList.add("cursor");
   if (msg.kind !== "greeting" && S.t0 !== null) { m.t0 = S.t0; S.t0 = null; }
-  if (msg.kind && msg.kind !== "reply") m.meta.textContent = msg.kind;
+  if (msg.kind && msg.kind !== "reply") m.meta.textContent = msg.kind.replace("_", "-");
   m.played = new Set();
 }
 function replyChunk(msg) {
@@ -1417,8 +1423,16 @@ function fillCharacters() {
   sel.innerHTML = S.lists.characters.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")
     || '<option value="">No characters</option>';
   if (S.lists.characters.some((c) => String(c.id) === keep)) sel.value = keep;
+  fillWith();
   fillChats();
   showCharacter();
+}
+// A second character for a new chat: anyone but the one picked under Character
+function fillWith() {
+  const sel = $("#withSel"), keep = sel.value, main = $("#charSel").value;
+  const others = S.lists.characters.filter((c) => String(c.id) !== main);
+  sel.innerHTML = '<option value="">Nobody else</option>' + others.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+  if (others.some((c) => String(c.id) === keep)) sel.value = keep;
 }
 function fillChats(selectId) {
   const sel = $("#chatSel"), keep = selectId ?? S.chat ?? sel.value, cid = Number($("#charSel").value);
@@ -1437,16 +1451,18 @@ const ATT_TONE = { hostile: "bad", cold: "bad", annoyed: "busy", neutral: "", wa
 const ATT_WORD = { annoyed: "with", fond: "of", devoted: "to" };       // the others are "toward you"
 function showAttitude(a, live) {
   $("#attBox").hidden = $("#mood").hidden = !a;
+  S.attShown = a || null;
   if (!a) return;
   const signed = (n) => (n > 0 ? "+" : "") + n;
   $("#mood").className = "mood " + (ATT_TONE[a.level] || "");
-  $("#moodText").innerHTML = `<span class="who">${esc((S.character || {}).name || "The character")} is </span>${a.level} ${ATT_WORD[a.level] || "toward"} you`;
+  $("#moodText").innerHTML = `<span class="who">${esc(a.name || (S.character || {}).name || "The character")} is </span>${a.level} ${ATT_WORD[a.level] || "toward"} you`;
   $("#moodMouth").setAttribute("d", `M8.2 ${15 - a.score / 60}Q12 ${15 + a.score / 22} 15.8 ${15 - a.score / 60}`);      // a smile, a flat line or a frown
   $("#moodBar").style.left = 50 + Math.min(a.score, 0) / 2 + "%"; $("#moodBar").style.right = 50 - Math.max(a.score, 0) / 2 + "%";
   $("#moodWhy").textContent = a.why && a.change ? `${a.why} (${signed(a.change)})` : "";
   $("#attLevel").innerHTML = badge(a.level, ATT_TONE[a.level]);
   $("#attScore").value = a.score;
-  $("#attWhy").textContent = a.why && a.change ? `Last change: ${a.why} (${signed(a.change)})` : "It changes with how you treat them, and stays with this chat.";
+  const whose = (S.cast || []).length > 1 && a.name ? `${a.name}'s, who spoke last. ` : "";     // a group chat: each has their own
+  $("#attWhy").textContent = whose + (a.why && a.change ? `Last change: ${a.why} (${signed(a.change)})` : "It changes with how you treat them, and stays with this chat.");
   if (live && Math.abs(a.change) >= 8) addEl("line", "", `${a.change > 0 ? "Warmer" : "Cooler"}: ${esc(a.why)}`);     // small steps show only here
 }
 async function showCharacter() {
@@ -1469,7 +1485,7 @@ async function importCard(file) {
     const c = await api("/api/characters", { method: "POST", body: form });
     toast(`Imported ${c.name}`);
     $("#charSel").value = String(c.id);
-    fillChats(); showCharacter();
+    fillWith(); fillChats(); showCharacter();
   } catch (e) { fail(e); }
 }
 async function exportCard(id) {
@@ -1564,7 +1580,7 @@ function onCharacterButton(e) {
   else if (b.dataset.do === "delete") deleteCharacter(id);
   else { pickCharacter(id); location.hash = "#chat"; }
 }
-function pickCharacter(id) { $("#charSel").value = String(id); fillChats(); showCharacter(); controls(); }
+function pickCharacter(id) { $("#charSel").value = String(id); fillWith(); fillChats(); showCharacter(); controls(); }
 
 /* ---------- the character editor and the delete popup ---------- */
 const CARD_FIELDS = ["description", "personality", "scenario", "first_mes", "mes_example", "system_prompt", "post_history_instructions", "creator_notes"];
@@ -1895,11 +1911,14 @@ function controls() {
   for (const id of ["#sayText", "#sendBtn", "#btnInterrupt", "#btnRegen", "#btnContinue", "#btnRollback", "#btnNew", "#evSend", "#ctxSet", "#ctxClear", "#ctxClearPrefix", "#flApply", "#acDeclare"]) $(id).disabled = !on;
   $("#btnPrompt").disabled = !on && $("#chatSel").value === "new";
   $("#profileSel").disabled = $("#attScore").disabled = !on;
-  const chat = $("#chatSel").value, scen = $("#scenSel");
-  scen.disabled = chat !== "new";
+  const chat = $("#chatSel").value, scen = $("#scenSel"), withSel = $("#withSel");
+  scen.disabled = withSel.disabled = chat !== "new";
+  const both = (names) => names.length > 1 ? ` Say ${names.slice(1).join(" or ")}'s name to talk to them.` : "";
   $("#scenInfo").textContent = chat === "new" ? (scen.value ? `A new chat starts in ${scen.selectedOptions[0].textContent}, on top of the character's usual situation.` : "A new chat has only the character's usual situation.")
+      + (withSel.value ? both([$("#charSel").selectedOptions[0].textContent, withSel.selectedOptions[0].textContent]) : "")
     : Number(chat) === S.chat ? (S.scenario ? `This chat is in ${S.scenario.name}, on top of the character's usual situation.` : "This chat has only the character's usual situation.")
-    : "A saved chat keeps the scenario it started in.";
+      + both(S.cast || [])
+    : "A saved chat keeps the scenario and the characters it started with.";
   // The GPU is lent out (a voice is training): nothing that needs a reply, until the model is back
   const paused = !!(S.models && S.models.hold && S.models.status !== "loaded");
   if (paused) for (const id of ["#sayText", "#sendBtn", "#btnRegen", "#btnContinue"]) $(id).disabled = true;
@@ -1909,9 +1928,10 @@ function controls() {
 function start() {
   const chat = $("#chatSel").value;
   const character_id = Number($("#charSel").value);
-  const scenario = $("#scenSel").value;
+  const scenario = $("#scenSel").value, guest = $("#withSel").value;
   send(chat === "new"
-    ? { type: "session.start", chat_id: "new", bindings: [{ role: "main", character_id, target: "" }],
+    ? { type: "session.start", chat_id: "new", bindings: [{ role: "main", character_id, target: "" },
+        ...(guest ? [{ role: "guest", character_id: Number(guest), target: "" }] : [])],
         ...(scenario ? { scenario_id: Number(scenario) } : {}) }
     : { type: "session.start", chat_id: Number(chat) });
 }
@@ -1943,7 +1963,7 @@ async function showPrompt() {
   try {
     const d = await api(`/api/chats/${id}/prompt`);
     const s = d.prompt.stats;
-    $("#promptStats").textContent = `≈${s.total} of ${s.budget} tokens · system ${s.system} · history ${s.history} (${s.history_messages} msgs, ${s.dropped_messages} dropped) · tail ${s.tail}` + (s.truncated.length ? ` · cut: ${s.truncated.join(", ")}` : "");
+    $("#promptStats").textContent = `≈${s.total} of ${s.budget} tokens · system ${s.system} · history ${s.history} (${s.history_messages} msgs, ${s.dropped_messages} dropped${s.repeats ? `, ${s.repeats} repeats left out` : ""}) · tail ${s.tail}` + (s.truncated.length ? ` · cut: ${s.truncated.join(", ")}` : "");
     const pre = $("#promptOut");
     pre.hidden = false;
     pre.textContent = d.prompt.messages.map((m) => `── ${m.role} ──\n${m.content}`).join("\n\n")
@@ -2505,10 +2525,11 @@ async function apiSend() {
 }
 
 /* ---------- wiring ---------- */
-$("#charSel").onchange = () => { fillChats(); showCharacter(); controls(); };
+$("#charSel").onchange = () => { fillWith(); fillChats(); showCharacter(); controls(); };
+$("#withSel").onchange = controls;
 $("#chatSel").onchange = controls;
 $("#mood").onclick = () => { setPanel(true); setTab("character"); $("#attBox").scrollIntoView({ block: "center" }); $("#attScore").focus(); };
-$("#attScore").onchange = (e) => send({ type: "attitude.set", score: Number(e.target.value) });
+$("#attScore").onchange = (e) => send({ type: "attitude.set", score: Number(e.target.value), ...(S.attShown && S.attShown.role ? { role: S.attShown.role } : {}) });
 $("#profileSel").onchange = (e) => send({ type: "profile.set", profile: e.target.value });
 $("#modelSel").onchange = (e) => { if (e.target.value) send({ type: "model.select", model: e.target.value }); };
 $("#startBtn").onclick = start;

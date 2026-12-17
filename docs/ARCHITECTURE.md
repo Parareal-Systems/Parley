@@ -70,6 +70,7 @@ The client can be a game, a 3D app, a kiosk or a web page. The wire format is in
 | `actions.py` | Declared actions: validation, eligibility, the decision pass's request, grammar and answer; the speech timing (`speech_chunk`) |
 | `scenarios.py` | Scenarios: field validation and limits, stored data read back, the lore as a `character_book` |
 | `attitude.py` | How the character feels about the user: the check, the score, the prompt line |
+| `group.py` | Group chats: the request that picks who answers a line that names nobody, its grammar and answer |
 | `temperament.py` | How emotional a character is: swing, prompt text, emotion tags |
 | `summary.py` | The rolling summary: what to fold in, the request, the background writer |
 | `chunker.py` | Sentence chunker: emotion tags, markup removal |
@@ -91,7 +92,7 @@ The client can be a game, a 3D app, a kiosk or a web page. The wire format is in
   - Character Card V2/V3 fields: name, description, personality, scenario, first_mes, mes_example, system_prompt, post_history_instructions, alternate_greetings, character_book, tags, creator_notes.
   - Parley's own settings go in `extensions.parley`: `voice`, `fx`, `rate`, `pitch`, `volume`, `language` and `max_sentences`.
   - Import from JSON, or from PNG (`chara` / `ccv3` text chunks).
-- **Chat:** kept until nobody has used it for `keep_hours` and it is closed (Keeping data, in Services). A character, its bindings (role → character, plus the client's name for whatever voices the role), a title, its scenario (or none), its reply profile (`""` = the server's default) and its rolling summary (the text, and the id of the last message it covers).
+- **Chat:** kept until nobody has used it for `keep_hours` and it is closed (Keeping data, in Services). A character (the main one), its bindings (role → character, plus the client's name for whatever voices the role; every character they name speaks, Group chats in Turns and events), a title, its scenario (or none), its reply profile (`""` = the server's default) and its rolling summary (the text, and the id of the last message it covers).
 - **Scenario:** a name, and as JSON a setting, flags, lore entries (`{keys, text}`) and a reply profile. A chat refers to it by id; deleting it sets the chat's `scenario_id` to null. The prompt reads it from the store on every turn, so edits apply from the next one; its flags and profile are copied into a chat only when the chat is created.
   - **The examples** (`seed.SCENARIOS`) are added at startup while the table has never had a row, which SQLite's own `AUTOINCREMENT` count tells (`store.had_scenarios`), so deleting them is final. They come on top of the card's own scenario and greeting, so they say why the user is there and never where that is.
   - **A fact works, an instruction inside a fact doesn't** (Gemma 4 12B, 9 tries each, 2026-12-13): "whoever is new brings the cake. So tomorrow it is {{user}}'s turn." came up in 6 answers about lunch, "{{user}} doesn't know that yet, so {{char}} says it now" in none (a cake was mentioned twice, but never as the user's turn). A setting does take direction: with "it matters more to {{char}} today than any work", 8 of 9 named the missing box as their worry.
@@ -109,15 +110,17 @@ The layout keeps the prompt prefix stable, so llama.cpp's prompt cache can reuse
 1. **Static system block:** the frame, style rules, the emotion-tag vocabulary and output rules.
 2. **Character, user persona, scenario and example dialogue.** The scenario section is the card's own `scenario` field, then the chat's scenario setting.
 3. **Lore, then the rolling summary** (Rolling summary, below). Both change rarely. Lore is the card's `character_book` entries, then the chat's scenario's, each picked by keywords in the last messages and kept in a stable order.
-4. **Recent history,** from the first message after the summary, up to the budget. The narrator's lines are on the user's side, as `(Narrator: …)`.
+4. **Recent history,** from the first message after the summary, up to the budget. The narrator's lines are on the user's side, as `(Narrator: …)`. A line of the character's that repeats one of its last 6 is left out, and the first copy stays (Repeats, in Turns and events).
 5. **Volatile tail,** right before the reply:
    - the time, floored to 15 minutes;
    - active contexts;
    - coalesced events not yet in history;
-   - this turn's own instruction, if any (`continue`, or a `say` line's topic);
+   - this turn's own instruction, if any (`continue`, a `say` line's topic, or new words after a repeat);
    - post-history instructions, or for a narration the narrator's instruction in their place.
 
    One-turn instructions live only in the tail and are never stored, so the next prompt's prefix is unchanged.
+
+**A group chat has one prompt whoever speaks** (`PromptBuilder.build`'s `cast`). The system block holds every card under `prompt.GROUP_FRAME` (each card's own system prompt, and every usual situation but the main character's, left out), and the history labels every character's line with its name ("Ada: …"). Only the tail depends on the speaker: that character's tagging rule and tags, the attitude line for the main character, and their closing instruction ("Reply as Ada…"). So llama.cpp keeps its cache when the speaker changes. Above the tail `{{char}}` is the main character; each card's own fields and lore entries use their own name. The system budget is per card, up to half of what the prompt may take.
 
 **The frame asks for few emotion tags** (`prompt.DEFAULT_FRAME`), because Breeze voices act on them and speak `[laughing]` as a real laugh. Before, Gemma 4 12B tagged every reply and often stuck to one mood. With thinking off (one run per prompt, 87 replies, 2026-12-13), tagged replies went from 100 % to 48 %, and replies with the same mood as the one before from 13 % to 6 %; laughs stayed at about 20 %. The owner preferred the new frame in 3 of 3 blind listening tests. The rule about laughing is left out for a card whose `emotions` don't include it.
 
@@ -159,6 +162,19 @@ Some chat templates (for example Mistral's) have no system role. With `PARLEY_LL
   - An exact line goes through the same path as the greeting: stored, chunked and voiced, with no LLM request. Otherwise the turn builds its prompt with a one-turn instruction (`prompt.say_instruction`, or `prompt.narrate_instruction` as the closing line) and streams as usual.
   - An urgent line cancels the turn in progress and starts at once. Any other waits in `ChatRuntime.forced` (one at most; a newer one replaces it) and starts when the turn ends, before held `react` events and without their gap. `interrupt` and closing the chat drop it.
   - A narration speaks as `Narrator` (`reply.start` role `narrator`), stores role `narration`, stops after 2 sentences (or at a line that starts with the character's or the user's name), uses `narrator_voice` in the character's language (`ChatRuntime.voice_settings`), and gets no decision pass.
+- **Group chats** (more than one character in the bindings; `ChatRuntime.cast`, the main character first):
+  - who answers a user's line: the character it names first (whole name, or its first word unless that is a word like "The" or "Captain", `turns.NOT_A_NAME`). Else the pick (`group.py`, `ChatRuntime._pick`): one short request on the turn's path, once the model is ready, with who is there (a line of each description), the last 6 lines, who spoke last and the new line, a grammar of the names, temperature 0 and no DRY. Without a usable answer in 6 s, whoever spoke last answers. `state` goes out as `thinking` with whoever spoke last, and again if the pick names someone else. A `react` turn goes to its events' `role`, else to the pick; `continue` and `regenerate` keep the last reply's character; a `say` event without a `role` is the main character's;
+  - follow-ups: after a `reply` or `react` turn, another character its heard text names answers it once (kind `follow_up`, with `prompt.follow_instruction` in the tail). It waits in `ChatRuntime.follow` until the turn ends, after a waiting forced line and held events, which drop it, as does any input. It is dropped while a client's microphone hears an utterance (`Connection.hearing`). A follow-up is never followed up;
+  - per character: the voice, the sentence limit, the stop strings (every other character's name at the start of a line), the repeat guard (below), the actions with a `role`, and the attitude (checked after the character's own replies; the main character's under the message meta's `attitude`, the others' under `attitudes` by character id, `attitude.entry`). The main character's: the greeting and the chat model (a character's own model is never loaded for another's turn).
+  - The pick's wording hasn't been measured on a real model yet.
+- **Repeats** (`prompt.REPEAT_WINDOW`: the character's last 6 lines). A model can copy one short line of the character's from the history until nearly every reply is that line: seen 2026-12-16 on Rocinante-X, about twenty times running, with a card whose way of speaking names a fixed opener. Sampling didn't stop it (5 of 5 samples of that chat's prompt were the line); a note at the end of the prompt asking for other words gave 4 of 5 new lines. Only the server can keep such a line out of the history, so:
+  - the prompt leaves out a line of the character's that repeats one of its last 6 (`prompt.line_words`: the words without tags, directions, case or punctuation). The first copy stays, so a new repeat doesn't move the cached prefix;
+  - a reply (any kind but a narration) that is one of those lines again, or the start of one, is written again once, with `prompt.REPEAT_INSTRUCTION` in the tail. While the reply so far could still be one, its chunks are voiced but held (`Reply.held`), and the first chunk that differs sends them all. So nothing of a repeat goes out, and a reply that only starts like one goes out as soon as it says something else; the held chunks' audio is usually ready by then. The second try goes out whatever it says, and its message's `meta` has `"repeat": true`;
+  - the narrator's lines are never compared, and in a group chat each character's lines only with their own.
+
+  Checked 2026-12-17 on Rocinante-X 12B, with a made-up chat in a loop (a card whose way of speaking names a fixed opener, the opener alone six times running in the history), the usual sampling (DRY 0.8 included):
+  - the next reply, 10 samples each: the old prompt gave the opener alone 3 times, the old prompt with the note 0, the new prompt 0, the new prompt with the note 0;
+  - 8 whole turns, twice each: without the fix 5 of 16 replies were the opener alone, with it 0 of 16. One first try was a repeat and was written again; that turn's first chunk came about 0.5 s later than usual.
 
 ## Actions
 
@@ -185,6 +201,7 @@ How the character feels about the user in this chat (`attitude.py`; `PARLEY_ATTI
 - **Two questions, not one.** The model names the *act* (hurtful, unkind, neutral, kind, generous) and how this character takes the *manner* (hates to loves); `attitude.points` turns them into points. Asked directly for a change from -3 to +3, Gemma 4 12B took insults and lies as welcome plain talk when the character was blunt, and judged 28 of 36 exchanges as expected; with two questions it was 30 of the same 36. The final wording was then tried on 12 new lines with 3 characters: 35 of 36, the other off by one small step (2026-12-13). An insult or a lie can never come out as a plus.
 - **The score** (-100 to 100) grows slower toward its ends and comes back at full speed. Seven levels name it; from `warm` and `annoyed` outward a line in the prompt's tail says how the character feels, with up to three reasons. Neutral adds nothing to the prompt.
 - **Stored with the message it was judged after** (`meta.attitude`), so there is no state to keep in step: `rollback`, `regenerate` and the chat's deletion take it along. A check that a new turn stopped is made up for by the next one (`attitude.unjudged`).
+- **In a group chat each character has their own** (Group chats, in Turns and events): checked after their own replies, about what the user said since that character's last check, and kept under `meta.attitudes` by character id (the main character's stays under `meta.attitude`).
 - **Events** count only when their text names the user, and are remembered in their own words: asked about the rain, the model made up something kind the user had done.
 - **A hosted chat model** does its own checks: one short extra request per reply, to the same provider.
 
@@ -401,4 +418,4 @@ i7-14700K (28 threads), int8, 8 threads, with the client app running on the same
   - actions with `args` filled in by the model;
   - the decision pass's grammar against llama.cpp itself (checked so far only against a stand-in that refuses grammars).
 - **P4, richer events:** templates that turn a client's raw events into good prompt lines.
-- **P5:** reply suggestions, vision (images to a vision LLM), durable facts in SQLite, multi-character chats (more than one voiced binding), scenario rules (scenarios themselves, per-chat reply profiles and the `say`/`narrate` routes are done, above), and idle chatter.
+- **P5:** reply suggestions, vision (images to a vision LLM), durable facts in SQLite, scenario rules (scenarios themselves, per-chat reply profiles, the `say`/`narrate` routes and group chats are done, above), and idle chatter.

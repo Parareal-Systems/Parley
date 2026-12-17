@@ -106,7 +106,8 @@ class Chat(Runtime):
     async def test_it_builds_up_is_told_to_the_model_and_to_clients(self):
         await self.talk("Thank you, that was kind of you.")
         self.assertEqual(self.client.frames("attitude")[-1], {"type": "attitude", "chat_id": self.chat["id"], "score": 14,
-                         "level": "warm", "change": 14, "why": "Someone used the word thank"})
+                         "level": "warm", "change": 14, "why": "Someone used the word thank",
+                         "role": "main", "name": "Wren"})
         self.assertNotIn("warming to", self.prompt())                   # that reply came before the check
         kinds = [m["type"] for m in self.client.sent]
         self.assertLess(kinds.index("reply.end"), kinds.index("attitude"))

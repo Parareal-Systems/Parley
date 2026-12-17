@@ -448,6 +448,7 @@ When an open-mic stream ends, the log says what it heard, for example `[mic] cli
   - If the voice service is down or busy (a voice is training), the reply carries on as text only.
 - **What was heard.** Playback reports from the client end the turn and decide what the user heard. Interrupting stores the reply cut back to that.
 - **Interruptions.** A new message, an interrupt or a command cancels the reply in progress; it is never merged into it.
+- **No reply loops.** A model can fall into saying one line of the character's again and again. A reply that is one of the character's last six lines again, or the start of one, is held back and written once more with a note asking for new words, so it is never heard. A reply that only begins like one goes out as usual. Copies of a line also stay out of the prompt.
 - **Speech input.** The client streams its microphone at its own rate; the brain resamples it, finds the speech (Silero VAD), and transcribes it with Whisper.
   - Open mic (the server ends an utterance after 700 ms of silence) or push-to-talk; partial transcripts about every second while you speak.
   - A guard drops what Whisper hears in silence and noise ("Thank you for watching", "you"), and says why.
@@ -469,6 +470,10 @@ When an open-mic stream ends, the log says what it heard, for example `[mic] cli
   - **Not the same as a card's own `scenario` field.** That one is part of the character: it's in every chat with them, their first message builds on it, and the character popup edits it as **Usual situation**. A scenario belongs to no character, and its setting is added after the card's field.
   - The studio's **Scenarios** page (`#scenarios`) lists them, with buttons to start a chat in, edit or delete each one. Its popup edits every field, saves a copy, or makes a new scenario. Deleting one deletes no chat.
   - **Five examples** come with a new server, each showing something a scenario can do: *An interview* (a setting alone), *Old friends*, *A rainy afternoon*, *First day at work* and *The missing box*. A server that ever had a scenario doesn't get them, so deleted ones stay away.
+- **Group chats.** Bind more than one character in `session.start`, and they all speak, each in their own voice (docs/PROTOCOL.md, Group chats).
+  - Name one to talk to them; otherwise a short extra request asks the model who should answer. When a reply names another character, that one answers it once before you speak again.
+  - Each has their own attitude toward you. Events, actions and `attitude.set` can name a character by its binding `role`. The first binding's character greets, and its chat model is the chat's.
+  - In the studio, pick a second character under **With** before you start a chat.
 - **Contexts and flags.** Keyed prompt text can be shown only while a flag expression holds. Flags expire by time or by message count.
 - **Actions.** A client declares what its character can do ("sit_down", "wave"), each with a description and optional rules: `when` (a flag expression), `once`, `cooldown`, flags to set or clear, and a note for the history.
   - After each reply, one short LLM request picks the action the character does now, if any. With llama.cpp a grammar limits the answer to an available action or `none`. It never delays the reply.
@@ -525,11 +530,11 @@ Measured on an RTX 4070 Ti SUPER, with the 12B model fully on the GPU and XTTS-v
 | P2: speech input (VAD + Whisper), push-to-talk, barge-in | done |
 | P3: actions chosen by a constrained LLM pass, speech-synced actions (`at_chunk`), emotion voice clips, rolling summary, keyword lore | done |
 | P4: event templates for richer client events | planned |
-| P5: scenarios (setting, flags, lore, reply profile), reply profile per chat, `say` and `narrate` events with a narrator voice | done |
+| P5: scenarios (setting, flags, lore, reply profile), reply profile per chat, `say` and `narrate` events with a narrator voice, group chats | done |
 | Hosted chat models and voices, a chat model per character, feature switches in `.env`, content kept for 4 hours | done |
 | On Kubernetes, with an MCP server; the pages open to the local network with `PARLEY_LAN` | done |
 | One studio for everything, the Voice Studio included; a memory check before a training; the user guide | done |
-| Later: suggestions, vision, durable memory, multi-character chats, scenario rules, idle chatter | planned |
+| Later: suggestions, vision, durable memory, scenario rules, idle chatter | planned |
 
 ## Layout
 

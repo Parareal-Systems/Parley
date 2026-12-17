@@ -13,6 +13,9 @@ manner decides for everything neutral, such as a firm order, and can never make 
 The score runs from -100 to 100 and starts at 0, or at the character's `attitude_start`. It is kept in the
 meta of the message it was judged after ({"score", "points", "why"}), so deleting a message (rollback,
 regenerate) takes its effect back. From LEVELS on, a line in the prompt's tail says how the character feels.
+
+In a group chat each character has their own: the main character's under the meta's `attitude`, every other
+one's under `attitudes`, keyed by the character's id as a string (its "slot"; None is the main character).
 """
 from __future__ import annotations
 
@@ -101,11 +104,28 @@ def level(score: int) -> str:
     return next(name for floor, name, _ in LEVELS if score >= floor)
 
 
-def current(messages: list[dict], card: dict) -> Attitude:
-    """The attitude after the newest of `messages` (oldest first) that carries one."""
+def entry(meta: dict | None, slot: str | None = None) -> dict | None:
+    """The attitude a message's meta keeps for a character: the main one's (slot None) or another's."""
+    meta = meta or {}
+    found = meta.get("attitude") if slot is None else (meta.get("attitudes") or {}).get(slot)
+    return found if isinstance(found, dict) else None
+
+
+def with_entry(meta: dict | None, slot: str | None, value: dict) -> dict:
+    """A copy of a message's meta that keeps `value` for the character of `slot`."""
+    meta = dict(meta or {})
+    if slot is None:
+        meta["attitude"] = value
+    else:
+        meta["attitudes"] = dict(meta.get("attitudes") or {}, **{slot: value})
+    return meta
+
+
+def current(messages: list[dict], card: dict, slot: str | None = None) -> Attitude:
+    """The attitude after the newest of `messages` (oldest first) that carries one for this character."""
     out, reasons = Attitude(start_score(card)), []
     for m in messages:
-        a = (m.get("meta") or {}).get("attitude")
+        a = entry(m.get("meta"), slot)
         if isinstance(a, dict):
             out = Attitude(clamp(a.get("score") or 0), int(a.get("points") or 0), str(a.get("why") or ""))
             if a.get("set"):
@@ -116,14 +136,14 @@ def current(messages: list[dict], card: dict) -> Attitude:
     return out
 
 
-def unjudged(messages: list[dict], user: str) -> list[dict]:
-    """What the user said and did since the last attitude check (a check that a new turn stopped is made
-    up for by the next one), oldest first; at most 4. An event counts only when it names the user: asked
-    about the rain, the model invents something kind the user did."""
+def unjudged(messages: list[dict], user: str, slot: str | None = None) -> list[dict]:
+    """What the user said and did since this character's last attitude check (a check that a new turn
+    stopped is made up for by the next one), oldest first; at most 4. An event counts only when it names
+    the user: asked about the rain, the model invents something kind the user did."""
     named = re.compile(rf"\b({re.escape(user)}|user|player)\b", re.I)
     out = []
     for m in reversed(messages):
-        if isinstance((m.get("meta") or {}).get("attitude"), dict):
+        if entry(m.get("meta"), slot) is not None:
             break
         text = str(m.get("text") or "").strip()
         if text and (m["role"] == "user" or m["role"] == "event" and named.search(text)):

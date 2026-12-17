@@ -4,7 +4,9 @@ small delays, for tests and for trying the studio without a model. Stdlib only.
 The reply echoes the user's last line, so a test can tell which turn produced which reply. A
 prompted `say` (prompt.say_instruction) echoes its topic instead, and a narrator turn
 (prompt.narrate_instruction) answers with three sentences of narration that echo what to narrate
-(the turn keeps two).
+(the turn keeps two). A follow-up in a group chat (prompt.follow_instruction) adds to what the
+other character said, by name. Asked for new words after a repeat (prompt.REPEAT_INSTRUCTION), it
+puts "Let me put that another way." in front of what it would have said.
 
 It also fakes model switching (docs/ARCHITECTURE.md, Models): three models, "fake-small"
 loaded at the start, "fake-large", and "fake-broken", which always fails. A load takes
@@ -19,6 +21,8 @@ hold) unloads at once.
     and the start of the last new line;
   * an attitude check (attitude.py): thanks and "love" in the user's words are kind and liked, "stupid"
     and "hate" hurtful and hated, "listen" a firm tone that is liked; else nothing changes;
+  * who answers in a group chat (group.py): the first character whose line under "Who is here" shares a
+    word of four letters or more with the new line; else whoever spoke last;
   * anything else: the reply `stream` would give.
 """
 from __future__ import annotations
@@ -29,7 +33,9 @@ from collections import deque
 
 from .attitude import ATTITUDE_MARK, MOMENT_MARK
 from .actions import DECIDE_MARK, EXCHANGE_MARK, NONE, listed_actions
-from .prompt import CONTINUE_INSTRUCTION, NARRATE_MARK, SAY_MARK, TAIL_MARK
+from .group import LINE_MARK, PICK_MARK
+from .chunker import TAG_RE
+from .prompt import CONTINUE_INSTRUCTION, FOLLOW_MARK, NARRATE_MARK, REPEAT_MARK, SAY_MARK, TAIL_MARK
 from .sse import LLMError
 from .summary import NEXT, NONE_YET, SO_FAR, SUMMARY_MARK
 
@@ -95,6 +101,12 @@ class FakeLLM:
 
     def reply_for(self, messages) -> str:
         said, tail = self._user_line(messages)
+        reply = self._reply(said, tail)
+        if REPEAT_MARK in tail:
+            return "[playful] Let me put that another way. " + TAG_RE.sub("", reply, count=1)
+        return reply
+
+    def _reply(self, said: str, tail: str) -> str:
         narrate = re.search(re.escape(NARRATE_MARK) + r"[^:\n]*: ([^\n]*)", tail)
         if narrate:
             return (f"The narrator tells of {self._echo(narrate.group(1))}. Everything in the room goes quiet "
@@ -103,6 +115,10 @@ class FakeLLM:
         if topic:
             return (f"[happy] Oh, about {self._echo(topic.group(1))}, let me tell you. It is something I care "
                     f"about a great deal. Ask me more about it whenever you like!")
+        follow = re.search(re.escape(FOLLOW_MARK) + r" (.+?) just said", tail)
+        if follow:
+            return (f"[playful] Let me add to what {follow.group(1)} said. I see it a little differently, "
+                    f"to be honest. But we agree on most of it!")
         if CONTINUE_INSTRUCTION.split("{", 1)[0] in tail:
             return ("[playful] And another thing, since you asked me to keep going. "
                     "I could talk about this all afternoon. Stop me whenever you like!")
@@ -132,7 +148,21 @@ class FakeLLM:
             return self.summarize(last)
         if ATTITUDE_MARK in last:
             return self.judge(last)
+        if PICK_MARK in last:
+            return self.pick(last)
         return self.reply_for(messages)
+
+    @staticmethod
+    def pick(request: str) -> str:
+        """Who answers in a group chat: a shared word with the new line, else whoever spoke last."""
+        here = re.findall(r"^- ([^:\n]+)(?::(.*))?$", request.partition("Who is here:")[2].partition("\n\n")[0], re.M)
+        line = request.partition(LINE_MARK)[2].strip().split("\n")[0]
+        words = {w for w in re.findall(r"[a-z]{4,}", line.lower())}
+        for name, about in here:
+            if words & set(re.findall(r"[a-z]{4,}", (about or "").lower())):
+                return name
+        last = re.search(r"^(.+) spoke last\.$", request, re.M)
+        return last.group(1) if last else (here[0][0] if here else NONE)
 
     @staticmethod
     def judge(request: str) -> str:

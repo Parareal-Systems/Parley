@@ -433,6 +433,10 @@ class Ears:
     def listening(self) -> bool:
         return self.stream is not None
 
+    def hearing(self) -> bool:
+        """Whether an utterance is going on: the user is talking."""
+        return self.stream is not None and self.stream.in_utterance
+
     async def send(self, msg: dict):
         if not self.closed:
             await self.owner.send(msg)

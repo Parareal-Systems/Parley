@@ -1,11 +1,13 @@
 """Prompt builder: cache-stable ordering and budgets (docs/ARCHITECTURE.md, Prompt layout). Stdlib only."""
+import json
 import unittest
 from datetime import datetime
 
 import support  # noqa: F401
 
-from parley.prompt import (CONTINUE_INSTRUCTION, NARRATE_MARK, OPENER, SAY_MARK, TAIL_MARK, Budgets, PromptBuilder,
-                           estimate_tokens, floor_time, macros, narrate_instruction, say_instruction, select_lore)
+from parley.prompt import (CONTINUE_INSTRUCTION, FOLLOW_MARK, NARRATE_MARK, OPENER, REPEAT_WINDOW, SAY_MARK, TAIL_MARK,
+                           Budgets, PromptBuilder, estimate_tokens, floor_time, follow_instruction, line_words, macros,
+                           narrate_instruction, say_instruction, select_lore)
 
 CARD = {
     "name": "Wren",
@@ -365,3 +367,111 @@ class SpeakerLabelHistory(unittest.TestCase):
     def test_frame_forbids_the_label(self):
         p = PromptBuilder(system_role="merge").build(card=CARD, user_name="Sam", history=[{"role": "user", "text": "hi"}], now=NOW)
         self.assertIn('never start with "Wren:"', p.messages[0]["content"])
+
+
+class RepeatedLines(unittest.TestCase):
+    """A line of the character's that repeats one of its last few is left out of the history (the
+    first one stays), so a model in a reply loop doesn't see the line again and again."""
+
+    def build(self, hist):
+        return PromptBuilder(system_role="native").build(card=CARD, user_name="Sam", history=hist, now=NOW)
+
+    def loop(self, times):
+        hist = [{"role": "user", "text": "hi"}, {"role": "char", "sender": "Wren", "text": "[happy] Well, well!"}]
+        for i in range(times):
+            hist += [{"role": "user", "text": f"question {i}"}, {"role": "char", "sender": "Wren", "text": "well, WELL."}]
+        return hist + [{"role": "user", "text": "stop it"}]
+
+    def test_a_run_of_one_line_keeps_the_first(self):
+        p = self.build(self.loop(5))
+        self.assertEqual([m["role"] for m in p.messages], ["system", "user", "assistant", "user"])
+        self.assertEqual(p.messages[2]["content"], "[happy] Well, well!")
+        self.assertTrue(p.messages[3]["content"].startswith(
+            "\n\n".join([f"question {i}" for i in range(5)] + ["stop it", TAIL_MARK])))   # every user line stays
+        self.assertEqual(p.stats["repeats"], 5)
+        self.assertEqual(self.build(history(3)).stats["repeats"], 0)
+
+    def test_the_next_repeat_leaves_the_prefix_alone(self):
+        a, b = self.build(self.loop(2)), self.build(self.loop(3))
+        self.assertEqual(a.messages[:-1], b.messages[:-1])
+
+    def test_only_the_last_few_lines_count(self):
+        hist = [{"role": "char", "sender": "Wren", "text": "Same old line."}]
+        for i in range(REPEAT_WINDOW):
+            hist += [{"role": "user", "text": f"q{i}"}, {"role": "char", "sender": "Wren", "text": f"Line {i}."}]
+        hist += [{"role": "user", "text": "again"}, {"role": "char", "sender": "Wren", "text": "Same old line."}]
+        self.assertEqual(self.build(hist).stats["repeats"], 0)
+        hist[-1:-1] = [{"role": "char", "sender": "Wren", "text": "Line 0."}]      # in the window: out
+        self.assertEqual(self.build(hist).stats["repeats"], 1)
+
+    def test_other_lines_stay(self):
+        hist = [{"role": "user", "text": "Hello there."}, {"role": "char", "sender": "Wren", "text": "Hello there."},
+                {"role": "char", "sender": "Robin", "text": "Hello there."},
+                {"role": "narration", "text": "Hello there."}, {"role": "user", "text": "Hello there."}]
+        p = self.build(hist)
+        self.assertEqual(p.stats["repeats"], 0)
+        self.assertEqual(json.dumps(p.messages).count("Hello there."), 5)
+
+    def test_line_words(self):
+        self.assertEqual(line_words("[happy] *grins* Don’t you DARE, Sam!"), ("dont", "you", "dare", "sam"))
+        self.assertEqual(line_words("[sad]"), ())
+
+
+class GroupPrompts(unittest.TestCase):
+    """A chat with several characters: one system block and history whoever speaks, the speaker in the tail."""
+    ADA = {"name": "Ada", "description": "{{char}} bakes bread next door.", "personality": "brisk",
+           "mes_example": "<START>\n{{user}}: Hi\n{{char}}: Bread's out in ten.", "system_prompt": "SYSTEM-OF-ADA",
+           "scenario": "ADA-SITUATION",
+           "character_book": {"entries": [{"keys": ["oven"], "content": "{{char}}'s oven is older than she is."}]},
+           "extensions": {"parley": {"emotions": {"cheerful": "", "tired": ""}}}}
+
+    def build(self, speaker, hist=None, **kw):
+        hist = hist if hist is not None else [
+            {"role": "user", "text": "hi both, how is the oven?"}, {"role": "char", "sender": "Wren", "text": "[happy] Hello!"},
+            {"role": "char", "sender": "Ada", "text": "Ada: Morning."}, {"role": "user", "text": "tea?"}]
+        return PromptBuilder(system_role="merge").build(card=speaker, user_name="Sam", history=hist, now=NOW,
+                                                        cast=[CARD, self.ADA], **kw)
+
+    def test_one_system_block_and_history_whoever_speaks(self):
+        wren, ada = self.build(CARD), self.build(self.ADA)
+        self.assertEqual(wren.messages[:-1], ada.messages[:-1])
+        w, a = wren.messages[-1]["content"], ada.messages[-1]["content"]
+        self.assertEqual(w[:w.index(TAIL_MARK)], a[:a.index(TAIL_MARK)])
+        self.assertIn("Reply as Ada", a)
+        self.assertIn("Reply as Wren", w)
+        self.assertEqual((wren.stats["speaker"], ada.stats["speaker"]), ("Wren", "Ada"))
+
+    def test_the_system_block_holds_every_card(self):
+        system = self.build(self.ADA).messages[0]["content"]
+        for part in ("You play Wren and Ada", "## Wren\nWren runs a plant shop", "## Ada\nAda bakes bread",
+                     "Ada's personality: brisk", "Wren: Hello, love.", "Ada: Bread's out in ten.",
+                     "A rainy afternoon in the shop.", "Ada's oven is older than she is."):
+            self.assertIn(part, system)
+        for part in ("SYSTEM-OF-ADA", "ADA-SITUATION"):       # a card's own frame and situation stay out
+            self.assertNotIn(part, system)
+
+    def test_every_character_line_is_labelled(self):
+        assistant = [m["content"] for m in self.build(self.ADA).messages if m["role"] == "assistant"]
+        self.assertEqual(assistant, ["Wren: [happy] Hello!\n\nAda: Morning."])
+
+    def test_the_tail_has_the_speakers_tags(self):
+        a, w = self.build(self.ADA).messages[-1]["content"], self.build(CARD).messages[-1]["content"]
+        self.assertIn("Tags: [cheerful], [tired].", a)
+        self.assertIn("[neutral]", w)
+        self.assertNotIn("[cheerful]", w)
+
+    def test_repeats_count_per_character(self):
+        hist = [{"role": "user", "text": "hi"}, {"role": "char", "sender": "Wren", "text": "Lovely day."},
+                {"role": "char", "sender": "Ada", "text": "Lovely day."}, {"role": "user", "text": "yes"},
+                {"role": "char", "sender": "Ada", "text": "lovely DAY!"}, {"role": "user", "text": "and?"}]
+        p = self.build(self.ADA, hist)
+        self.assertEqual(p.stats["repeats"], 1)                 # Ada's second, not her first after Wren's
+        self.assertIn("Wren: Lovely day.\n\nAda: Lovely day.", json.loads(json.dumps(p.messages))[1]["content"])
+
+    def test_one_card_is_no_group(self):
+        self.assertEqual(PromptBuilder().build(card=CARD, user_name="Sam", history=history(2), now=NOW, cast=[CARD]).messages,
+                         PromptBuilder().build(card=CARD, user_name="Sam", history=history(2), now=NOW).messages)
+
+    def test_follow_instruction(self):
+        last = self.build(self.ADA, instruction=follow_instruction("Wren")).messages[-1]["content"]
+        self.assertIn(f"Ada {FOLLOW_MARK} Wren just said.", last[last.index(TAIL_MARK):])
