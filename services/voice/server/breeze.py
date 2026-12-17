@@ -195,10 +195,13 @@ class Breeze:
         self.preparing = threading.Lock()
         self.progress = None                        # 0..1 while the model is downloaded
         self.error = None
-        if on and device != "cuda":
+        # audio.cpp's backend: Metal on a Mac (Apple silicon; whatever device PyTorch uses), else CUDA
+        self.backend = "metal" if sys.platform == "darwin" else "cuda"
+        if on and self.backend == "cuda" and device != "cuda":
             self.error = "Breeze needs an NVIDIA GPU."
         elif on and not os.path.isfile(self.library):
-            self.error = "Breeze isn't in this image: it needs 64-bit Intel or AMD and a PyTorch for CUDA 12 or 13."
+            self.error = ("Breeze isn't in this image: it needs 64-bit Intel or AMD and a PyTorch for CUDA 12 or 13."
+                          if self.backend == "cuda" else f"Breeze needs audio.cpp's Metal library, and {self.library} isn't there (AUDIOCPP_LIB).")
 
     # ---- state ---------------------------------------------------------------
 
@@ -372,11 +375,14 @@ class Breeze:
         if free is not None and free < GPU_GB:
             raise NotReady(f"Breeze needs {GPU_GB:g} GB of free GPU memory, and only {free:.1f} GB is free.")
         worker = Path(__file__).with_name("breeze_worker.py")
-        return Process([sys.executable, str(worker), self.library, str(self.model)],
-                       env={**os.environ, "LD_LIBRARY_PATH": library_path()})
+        cuda = {"LD_LIBRARY_PATH": library_path()} if self.backend == "cuda" else {}
+        return Process([sys.executable, str(worker), self.library, str(self.model), self.backend], env={**os.environ, **cuda})
 
 
 def free_gb():
+    """The GPU memory free for Breeze, None when nothing can tell."""
+    if sys.platform == "darwin":            # one memory for the processor and the GPU: what macOS can still give
+        return machine.ram_available_gb()
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=10)

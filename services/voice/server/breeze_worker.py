@@ -1,7 +1,7 @@
 """Breeze 2 in a process of its own (breeze.py starts and stops it): a small loop around audio.cpp's C
 library. Standard library only.
 
-    python breeze_worker.py <libaudiocpp.so> <model.gguf>
+    python breeze_worker.py <libaudiocpp.so> <model.gguf> [backend: cuda (default) or metal]
 
 Requests come in as JSON lines on stdin: {"text", "wav": <16-bit mono WAV path>, "reference_text",
 "options": {...}}. Each answer is a JSON line on stdout, {"rate", "bytes"} followed by that many bytes
@@ -112,7 +112,7 @@ class Session:
             self.lib.lib.audiocpp_request_free(request)
 
 
-def main(library, model):
+def main(library, model, backend="cuda"):
     # The answers get the real stdout; whatever the library prints there goes to the log instead.
     answers = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
@@ -122,7 +122,7 @@ def main(library, model):
         answers.flush()
 
     try:
-        session = Session(library, model)
+        session = Session(library, model, backend)
     except Exception as e:  # noqa: BLE001
         return answer({"error": str(e) or type(e).__name__})
     answer({"ready": True})
@@ -137,7 +137,7 @@ def main(library, model):
 
 if __name__ == "__main__":
     try:
-        main(*sys.argv[1:3])
+        main(*sys.argv[1:4])
     except (BrokenPipeError, KeyboardInterrupt):
         pass
     os._exit(0)         # at once: the library's own clean-up on exit isn't needed and can crash

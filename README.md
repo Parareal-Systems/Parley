@@ -106,7 +106,7 @@ Put `PARLEY_DEVICE=cpu` in `.env` to keep it: then the script, `docker compose` 
 
   On a slower processor, raise `PARLEY_LLM_TIMEOUT` (120 s) if long chats get no answer. Or run the chat model elsewhere: `--no-llm` with `PARLEY_LLM_URL`, or a hosted model.
 - **Speech:** XTTS-v2 needs 0.8 to 1 s for each second of speech on that processor, and about 4 GB of RAM while it loads. On a slower one it falls behind, with pauses between sentences. Hosted voices and speech servers don't have this problem.
-- **Not there:** Breeze voices, which need an NVIDIA GPU. ParleyTrainer needs one too.
+- **Not there:** Breeze voices, which need an NVIDIA GPU (or a Mac's: On a Mac, below). ParleyTrainer needs an NVIDIA GPU too.
 - `auto` quality picks `low`. The GPU settings (`PARLEY_GPU_RESERVE_GB`, `PARLEY_LLM_GPU_LAYERS`) do nothing.
 
 ## The model
@@ -277,6 +277,10 @@ Fine-tuning XTTS-v2 on a Voice Studio voice's recordings is the job of a project
 - **They share the voice folder.** ParleyTrainer mounts the same `voice/models` and `voice/voices` (or the ones under `PARLEY_VOICE_DIR`) at the same places as the voice service, so a finished voice is there at once: listen to it, save it, pick it for a character. A trained voice needs no trainer to speak.
 - **How Parley notices it.** A running trainer keeps a small file in the voices folder up to date (`.trainer.json`). While it does, the studio has its **Voices** page, *Make a new voice* on the Chat page, and *Change the voice in a recording* under Speech tools; the Voice Studio has **New voice**, **Record** and **Train it**; and the Status page shows the trainer. When it stops, they go away within half a minute or so. The API takes recordings either way. Everything between the two goes through files there, so it works with docker compose and on Kubernetes alike.
 - **The GPU is lent to it.** Training needs 9.6 to 12 GB of GPU memory. *Start training* checks the GPU first and asks: what is free, what will be unloaded, whether that is enough, and what pauses. Then the brain unloads the chat model and the voice service its speech models, and both load again when the training ends. Meanwhile chat replies and new speech are paused (a hosted chat model and hosted voices go on); the studio says so at the top, switches the message box off, and marks what is paused on its Status page. If the trainer dies, speech is back within half a minute and the chat model within five minutes.
+- **Not on a Mac,** which has no NVIDIA GPU (On a Mac, below). Train on a machine with one, and let the Mac copy what you save there (next point).
+- **Another Parley can copy the voices trained here.** Give both the same `PARLEY_VOICE_SHARE_KEY` (long and random), and the second one `PARLEY_VOICE_FOLLOW`, the address of this one's voice service. Every minute the second asks for the voices saved here and copies the new and saved-again ones (about 1.8 GB each), which it then lists as `trained: <name>`. Only the saved model travels: no recordings, no result nobody saved. A voice deleted here stays there.
+  - **The second one has to reach this voice service.** On Kubernetes with `PARLEY_LAN=on` it is port 8782 of this machine's network address. With docker compose the voice service listens on 127.0.0.1 only; `PARLEY_VOICE_BIND=0.0.0.0` opens it, and with it the whole speech API, to your network.
+  - **Without the key** the routes answer 404, and with a wrong one 403. A redirect is never followed, so the key goes nowhere else.
 - **Recordings are kept for `PARLEY_KEEP_HOURS`** (4 by default; Keeping data, above) after the last recording, import or training, never while a job waits or runs. Record and train in one sitting; the trained model and the compiled clip stay.
 
 Its README has the rest: time and disk, training from the command line, its settings.
@@ -330,6 +334,22 @@ Then open **`http://10.43.0.80/`**. Nothing outside the cluster is set up: no ho
 - **Starting and stopping** on the management page lasts until the next upgrade, which goes back to `.env`.
 - **Removing it:** `helm -n parley uninstall parley`. Your folders stay.
 - **Requirements:** k3s, helm 3.14 or newer, and, unless `PARLEY_DEVICE=cpu`, the NVIDIA Container Toolkit installed before k3s started (then `kubectl get runtimeclass nvidia` finds it). The images are stored twice more (in a small registry on 127.0.0.1:5077, and by k3s), which takes roughly 30 GB. Old versions stay in the registry; deleting the volume claim `registry` and running the script again starts it afresh.
+
+## On a Mac
+
+An Apple silicon Mac runs Parley too, set up by hand: **[docs/MAC.md](docs/MAC.md)** has every step, with no Homebrew, and sudo only to start it at boot. Docker on a Mac has no GPU, so the two parts that need one run on macOS itself:
+
+| Part | Where it runs |
+|---|---|
+| The chat model | llama.cpp's macOS build, on Metal, started with the same flags as the `llm` service |
+| The voice service | macOS, in a Python environment of its own, XTTS on the Apple GPU (`--device mps`) |
+| The brain | Docker, in [Colima](https://github.com/abiosoft/colima)'s VM; it reaches the other two at `host.lima.internal` |
+
+- **Measured on a Mac mini M4 with 16 GB,** Gemma 4 12B and XTTS: replies at 12.8 tokens a second, and the first audio of a reply after about 5 s (about 1 s on an RTX 4070 Ti SUPER). XTTS takes 0.57 s for each second of speech there, against 1.39 in the voice container on the CPU.
+- **Memory is the limit.** macOS, the GPU and the VM share the 16 GB, and the 12B model keeps 8.7 GB of it.
+- **Breeze runs on Metal** (audio.cpp's macOS build), but not beside a 12B model on 16 GB, and on the base M4 it is slower than real time.
+- **It starts at boot with nobody logged in** (three LaunchDaemons), and listens on 127.0.0.1 only, as on Linux.
+- **Not there:** `./ParleyServer.sh` (it needs bash 4; macOS has 3.2), the Settings page's changes to llama.cpp (its flags are fixed), and ParleyTrainer, which needs an NVIDIA GPU. The Mac copies the voices trained on another machine instead (Voice training, above); they speak there on the Apple GPU.
 
 ## MCP server
 
@@ -435,6 +455,8 @@ When an open-mic stream ends, the log says what it heard, for example `[mic] cli
 | `PARLEY_HOSTED_VOICES` | off | hosted voices and speech servers (Features and .env, above) |
 | `PARLEY_BREEZE` | off | Breeze voices (Voice, above) |
 | `PARLEY_VOICE_SPEECH_SERVERS` | | OpenAI-compatible speech servers without a key: `name=url [model=…] [voices=a,b]; …` |
+| `PARLEY_VOICE_SHARE_KEY` | | lets another Parley with the same key copy the voices trained here (Voice training, above) |
+| `PARLEY_VOICE_FOLLOW` | | copy the trained voices of another Parley's voice service, such as `http://192.168.1.20:8782`, within a minute of their saving |
 | `PARLEY_TORCH_INDEX_URL` | (picked from the NVIDIA driver) | the PyTorch build in the voice image. `PARLEY_DEVICE=cpu` always takes the CPU build |
 
 ## Features
@@ -545,7 +567,7 @@ Measured on an RTX 4070 Ti SUPER, with the 12B model fully on the GPU and XTTS-v
     charts/parley/          the Helm chart: the services, nginx, the management page (Headlamp)
     example.env             the settings template: feature switches, provider keys, this machine's values
     .env                    this machine's copy of it (git-ignored; the launcher makes it on the first run)
-    docs/                   PROTOCOL.md (for client authors), ARCHITECTURE.md
+    docs/                   PROTOCOL.md (for client authors), ARCHITECTURE.md, MAC.md (Parley on an Apple silicon Mac)
     guide/                  the user guide (VitePress; guide/README.md)
     services/brain/         Dockerfile, requirements.txt, web/index.html (studio), parley/ (the brain)
     services/voice/         Dockerfile, server/ (the voice service and the Voice Studio page), tests/

@@ -342,10 +342,10 @@ class Engines:
 
     def _free(self):
         gc.collect()
-        if self.device == "cuda":
+        if self.device in ("cuda", "mps"):
             import torch
 
-            torch.cuda.empty_cache()
+            (torch.cuda if self.device == "cuda" else torch.mps).empty_cache()
         machine.give_back_ram()
 
     def _drop(self, key):

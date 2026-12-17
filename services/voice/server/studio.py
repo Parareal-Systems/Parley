@@ -9,7 +9,8 @@ Everything about a studio voice lives in voices/<name>/:
     segments/0000.wav    one cleaned-up take per line
     train.json, .log     state and console output of the last training run
     trial/               the result of the last training, until it is saved or discarded
-    model/               the saved fine-tuned XTTS  ("trained: <name>")
+    model/               the saved fine-tuned XTTS  ("trained: <name>"), or one copied from
+                         another Parley (share.py), which needs nothing else in the folder
 
 Lines come from the script, or from imported recordings: an uploaded file is cut
 up at its pauses and each piece is transcribed and added as a line of its own, so
@@ -782,16 +783,29 @@ class Studio:
             meta = _read_json(d / "trial" / "voice.json", {})
             meta["saved"] = _now()
             _write_json(d / "trial" / "voice.json", meta)
-            for key in (f"trained:{slug}", f"trial:{slug}"):
-                self.engines.forget(key)
-            old = d / "model.old"
-            shutil.rmtree(old, ignore_errors=True)
-            if (d / "model").exists():
-                (d / "model").rename(old)
-            (d / "trial").rename(d / "model")
-            shutil.rmtree(old, ignore_errors=True)
+            self._put_model(d, d / "trial")
         print(f"[studio] {slug}: training result saved as 'trained: {slug}'")
         return self.get(slug)
+
+    def install_model(self, slug, folder):
+        """Put a voice copied from another Parley in place (share.Follower): it becomes "trained: <slug>",
+        replacing any earlier one. It needs no project here."""
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", slug or ""):
+            raise StudioError("No such voice", 404)
+        with self.lock:
+            self._idle(slug)
+            self._put_model(self.voices_dir / slug, Path(folder))
+
+    def _put_model(self, d, folder):
+        """`folder` becomes d/model/, at once for anything that loads it. Caller holds the lock."""
+        for key in (f"trained:{d.name}", f"trial:{d.name}"):
+            self.engines.forget(key)
+        old = d / "model.old"
+        shutil.rmtree(old, ignore_errors=True)
+        if (d / "model").exists():
+            (d / "model").rename(old)
+        folder.rename(d / "model")
+        shutil.rmtree(old, ignore_errors=True)
 
     def discard_trial(self, slug):
         with self.lock:

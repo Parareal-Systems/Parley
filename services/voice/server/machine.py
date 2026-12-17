@@ -16,7 +16,10 @@ takes 8-20 s (measured on an RTX 4070 Ti SUPER, XTTS-v2).
 from __future__ import annotations
 
 import ctypes
+import os
+import re
 import subprocess
+import sys
 from pathlib import Path
 
 TIERS = {                       # how many speech models are kept, and how many of those on the card
@@ -80,13 +83,27 @@ def give_back_ram():
         pass
 
 
+def _darwin_available_gb() -> float:
+    """macOS has no MemAvailable: the pages that are free or can be taken back without swapping
+    (inactive, speculative, purgeable), as vm_stat counts them."""
+    try:
+        out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=10).stdout
+        size = int(re.search(r"page size of (\d+) bytes", out)[1])
+        pages = {k.strip(): int(v.strip().rstrip(".")) for k, v in re.findall(r"^Pages ([^:]+):\s+(\d+)\.?$", out, re.M)}
+        return sum(pages.get(k, 0) for k in ("free", "inactive", "speculative", "purgeable")) * size / 2**30
+    except (OSError, TypeError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
+
+
 def ram_total_gb() -> float:
+    if sys.platform == "darwin":            # an Apple silicon Mac: this memory is the GPU's too
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
     return _meminfo("MemTotal")
 
 
 def ram_available_gb(cgroup="/sys/fs/cgroup") -> float:
     """RAM that can still be taken: the machine's, or less when the container has a limit of its own."""
-    free = _meminfo("MemAvailable")
+    free = _darwin_available_gb() if sys.platform == "darwin" else _meminfo("MemAvailable")
     try:
         limit = (Path(cgroup) / "memory.max").read_text().strip()
         if limit != "max":

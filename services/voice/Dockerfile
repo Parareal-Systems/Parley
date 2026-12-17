@@ -28,7 +28,12 @@ RUN if [ -n "$TORCH_INDEX_URL" ]; then \
 # breaks XTTS generation ("'NoneType' object has no attribute 'get_seq_length'", seen with
 # 5.27.0 on 2026-12-11, when a rebuild without the build cache pulled it in).
 ARG COQUI_TTS_VERSION=0.28.0
-RUN pip install --no-cache-dir "coqui-tts==${COQUI_TTS_VERSION}" "transformers>=4.57,<5" six
+# On 64-bit ARM (a Mac's Docker, for one) monotonic-alignment-search has no wheel and is compiled, so a
+# compiler is there for this step only. On x86-64 nothing more is installed.
+RUN set -e; arm=; [ "$(uname -m)" = x86_64 ] || arm=1; \
+    if [ -n "$arm" ]; then apt-get update; apt-get install -y --no-install-recommends gcc g++ libc6-dev; fi; \
+    pip install --no-cache-dir "coqui-tts==${COQUI_TTS_VERSION}" "transformers>=4.57,<5" six; \
+    if [ -n "$arm" ]; then apt-get purge -y --auto-remove gcc g++ libc6-dev; rm -rf /var/lib/apt/lists/*; fi
 
 # g2p-en: phonemizer for the FastSpeech2 model (it needs a little NLTK data, baked in
 #         here so the container never has to fetch it at run time)
