@@ -23,13 +23,13 @@ Docker on a Mac runs Linux in a virtual machine, which gets no GPU. So the two p
 - **Gemma 4 12B on Metal** replies at 12.8 tokens a second and keeps about 8.7 GB, which macOS never swaps out.
 - **Time to first audio** (`tools/e2e_turns.py --audio`, median of 3 replies): 13.1 s with the voice container, 5.2 s with the voice service on macOS. On an RTX 4070 Ti SUPER it is about 1 s.
 - **Memory is the limit.** The 16 GB is shared by macOS, the GPU and the VM. With Gemma, XTTS and a 2 GB VM, memory pressure moves between normal and warning, and swap stays at about 190 MB.
-- **Breeze works, but not beside a 12B model on 16 GB** (Breeze on the Mac, below).
+- **Breeze works, but not beside a 12B model on 16 GB.** Beside Gemma 4 E4B it does (Breeze on the Mac, below).
 
 **What doesn't work there:**
 - `./ParleyServer.sh` and `charts/parley/files/llm.sh`: macOS's bash is 3.2, and they use bash 4, `ip route`, `sha256sum` and `/proc/meminfo`. Compose and llama.cpp are started as below instead.
 - The Settings page's changes to llama.cpp (context, layers, quality): its flags are fixed in its LaunchDaemon.
 - ParleyTrainer, which needs an NVIDIA GPU. The Mac copies the voices trained on another machine instead (Trained voices, below), and they speak on the Apple GPU: a trained voice loaded in 18 s and then took 2.75 s for 5 s of speech.
-- Untried on a Mac: downloading the models there (everything was copied from another Parley machine), the voice service's other engines (FastSpeech2, the models that need espeak-ng, the voice converters), and the Settings page's changes reaching the voice service.
+- Untried on a Mac: downloading the models there (everything was copied from another Parley machine), and the voice service's other engines (FastSpeech2, the models that need espeak-ng, the voice converters). The Settings page's changes do reach the voice service: it reads `data/overrides/voice` (`OVERRIDES_DIR`) and starts again by itself, checked with **Breeze voices**.
 
 Throughout, `~/parley` is the repo, and the commands run as the account that will run Parley.
 
@@ -424,7 +424,26 @@ Then `http://<the Mac's address>/` opens the studio from another device; `ipconf
 
 Breeze runs on audio.cpp, which has a Metal build for macOS. It works there, but on 16 GB not beside a 12B chat model: Metal lets the GPU have about 10.7 GB of the 16, Gemma takes 8.7 GB of it and Breeze 4.1 GB, so its first line fails with `kIOGPUCommandBufferCallbackErrorOutOfMemory`. With the chat model unloaded it takes 1.2 s for each second of speech on the base M4, so there would be pauses between sentences; it is bound by memory bandwidth, and a Pro or Max chip has more. Breeze's takes differ from the same seed on CUDA (audio.cpp makes its random numbers differently off CUDA); the words are the same.
 
-To try it, on a Mac with more memory or with a smaller chat model:
+**With a smaller chat model it fits** (checked 2026-12-17 on the 16 GB M4): Gemma 4 E4B (Q4_K_M, 5.3 GB file) and Breeze, with nothing out of memory.
+- E4B replies at 21 to 28 tokens a second (Gemma 12B: 12.8). Its replies are a smaller model's, so judge them as well as the voice.
+- Time to first audio (`tools/e2e_turns.py --audio`, a character with a `breeze:` voice): 5.3, 8.3 and 6.5 s over 3 replies, median 6.5 s (5.2 s with Gemma 12B and XTTS). One reply of 7.7 s had about 2 s of pauses; the others had none.
+- Swap grew to about 2 GB of 3, with 47% of memory free.
+- Quality `auto` is `low` there, one speech model at a time: a `breeze:` voice unloads XTTS, and the next XTTS or `trained:` voice loads it again. Keep the characters you talk to on one kind.
+
+The E4B file, from the same publisher as the 12B, at a pinned revision:
+
+```sh
+cd ~/parley
+curl -fL -C - -o models/gemma-4-E4B-it-Q4_K_M.gguf.part \
+  https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF/resolve/99210a71094c6aa8559f764e0cadedd7d89de94d/gemma-4-E4B-it-Q4_K_M.gguf
+echo "0ffb122c8b6921f13cbc34186e052524d0b5803b17f4867b7197a561400b3770  models/gemma-4-E4B-it-Q4_K_M.gguf.part" | shasum -a 256 -c \
+  && mv models/gemma-4-E4B-it-Q4_K_M.gguf.part models/gemma-4-E4B-it-Q4_K_M.gguf
+sudo launchctl kickstart -k system/com.parley.llm   # llama.cpp lists models/ only when it starts
+```
+
+Then pick it in the studio's model dropdown.
+
+Breeze itself, on a Mac with more memory or beside a smaller chat model:
 
 ```sh
 cd ~/.local/src
@@ -433,7 +452,7 @@ mkdir -p audiocpp ~/.local/lib/audiocpp && tar -xzf audiocpp.tgz -C audiocpp
 cp -a audiocpp/libs/. audiocpp/LICENSE ~/.local/lib/audiocpp/
 ```
 
-Then, in `voice-env.sh`, `BREEZE=on` and `AUDIOCPP_LIB=$HOME/.local/lib/audiocpp/libaudiocpp.dylib`, and restart the voice service. It downloads its weights (5 GB) the first time, or copy `voice/models/breeze/` from another Parley machine.
+Then add `export AUDIOCPP_LIB=$HOME/.local/lib/audiocpp/libaudiocpp.dylib` to `voice-env.sh`, and turn on **Breeze voices** on the Settings page, on the Mac itself (or set `BREEZE=on` in `voice-env.sh` and restart the voice service). It downloads its weights (5 GB) the first time, or copy `voice/models/breeze/` from another Parley machine. Breeze copies the clips in `voice/voices/`: voices copied from a machine that trains bring only their model, so they get no `breeze:` voice.
 
 - **Its references** are written down by Whisper on the CPU. With under 8 GB available it picks `openai/whisper-small`; `STUDIO_ASR_MODEL=openai/whisper-large-v3-turbo` takes the better one, if it is in the Hugging Face cache (it takes about 4 GB for a moment).
 - **Its check before starting** asks for 4.7 GB of free memory, which on a Mac is what macOS can give without swapping (`vm_stat`). It says nothing about Metal's own limit.
