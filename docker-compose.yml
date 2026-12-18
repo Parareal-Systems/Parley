@@ -139,6 +139,8 @@ services:
       - PARLEY_VOICE_SERVICE
       - PARLEY_VOICE_UI_BIND
       - PARLEY_VOICE_SPEECH_SERVERS
+      - PARLEY_VOICE_SHARE_KEY
+      - PARLEY_VOICE_FOLLOW
       - PARLEY_HOSTED_VOICES
       - PARLEY_BREEZE
       - PARLEY_LAN
@@ -185,6 +187,10 @@ services:
       - GEMINI_API_KEY
       - GEMINI_TTS_MODEL                                 # gemini-2.5-flash-preview-tts
       - SPEECH_SERVERS=${PARLEY_VOICE_SPEECH_SERVERS:-}  # OpenAI-compatible speech servers, no key: "name=url; ..."
+      # Trained voices shared between two Parleys (services/voice/server/share.py): the key lets another one
+      # copy ours; FOLLOW_URL copies those of the voice service there, every minute
+      - SHARE_KEY=${PARLEY_VOICE_SHARE_KEY:-}
+      - FOLLOW_URL=${PARLEY_VOICE_FOLLOW:-}
     # Optional flags (voice_server.py --help): --model vits, --language de, --cpu, ...
     # command: ["--language", "en"]
     volumes:

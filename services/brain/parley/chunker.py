@@ -99,23 +99,33 @@ def _label_names(names) -> list[str]:
     return sorted(out, key=len, reverse=True)
 
 
+def _label_body(names) -> str | None:
+    alts = "|".join(re.escape(n) for n in _label_names(names))
+    if not alts:
+        return None
+    return rf"[ \t]*(?:\*\*|\*|__)?(?:{alts})(?:\*\*|\*|__)?[ \t]*:(?:\*\*|\*|__)?[ \t]*"
+
+
 def label_re(names, multiline: bool = False):
     """A speaker label such as "Wren:", "**Wren:**" or "Wren :" at the start of the text (or of
     each line), or None when there are no names. Models trained on chat logs often open a
     reply with their own name; spoken aloud that would be read out as a word."""
-    alts = "|".join(re.escape(n) for n in _label_names(names))
-    if not alts:
+    body = _label_body(names)
+    if body is None:
         return None
-    body = rf"[ \t]*(?:\*\*|\*|__)?(?:{alts})(?:\*\*|\*|__)?[ \t]*:(?:\*\*|\*|__)?[ \t]*"
     return re.compile(("^" if multiline else "") + body, re.IGNORECASE | (re.MULTILINE if multiline else 0))
 
 
 def strip_labels(text: str, names) -> str:
-    """`text` without speaker labels at its start or at the start of any line."""
-    rx = label_re(names, multiline=True)
-    if rx is None or not text:
+    """`text` without speaker labels at its start or at the start of any line, also right after an
+    emotion tag there ("[happy] Wren: Hi." -> "[happy] Hi.")."""
+    body = _label_body(names)
+    if body is None or not text:
         return text
-    return rx.sub("", text.lstrip()) if text[:1].isspace() else rx.sub("", text)
+    text = text.lstrip() if text[:1].isspace() else text
+    text = re.sub("^" + body, "", text, flags=re.IGNORECASE | re.MULTILINE)
+    return re.sub(rf"^([ \t]*\[{TAG_WORD}(?: {TAG_WORD}){{0,2}}\][ \t]*){body}", r"\1", text,
+                  flags=re.IGNORECASE | re.MULTILINE)
 
 
 def take_tag(text: str):
@@ -325,6 +335,10 @@ class SentenceChunker:
                 body = segment[lead:]
             body = self.label_lines.sub("", body)
         emotion, text = clean(body)
+        if self.label is not None and emotion is not None:
+            m = self.label.match(text)      # "[happy] Wren: Hi." -> "Hi."
+            if m:
+                text = text[m.end():]
         if not text:
             return None     # whitespace, a lone tag or an action: consumed, not spoken
         chunk = Chunk(len(self.chunks), text, emotion or inherited, start + lead, end - trail)

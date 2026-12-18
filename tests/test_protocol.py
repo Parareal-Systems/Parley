@@ -156,6 +156,37 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reply["meta"]["limited"])
         await ws.close()
 
+    async def test_a_group_chat(self):
+        card = {"spec": "chara_card_v2", "data": {"name": "Ada", "first_mes": "Is the kettle on?"}}
+        async with self.http.post(self.base + "/api/characters", json=card) as r:
+            self.assertEqual(r.status, 201)
+            ada = await r.json()
+        ws = await self.connect()
+        wren = next(c for c in self.lists["characters"] if c["name"] == "Wren")
+        started = await self.start_session(ws, bindings=[
+            {"role": "main", "character_id": wren["id"], "target": "avatar-1"},
+            {"role": "side", "character_id": ada["id"], "target": "avatar-2"}])
+        self.assertEqual([(b["role"], b["name"], b["target"]) for b in started["bindings"]],
+                         [("main", "Wren", "avatar-1"), ("side", "Ada", "avatar-2")])
+        await ws.send_json({"type": "say", "text": "Ada, is the bread ready?"})
+        r = await self.reply(ws)
+        self.assertEqual((r["start"]["speaker"], r["start"]["role"], r["start"]["kind"]), ("Ada", "side", "reply"))
+        self.assertEqual(r["end"]["speaker"], "Ada")
+        await self.until(ws, lambda m: m["type"] == "state" and m["state"] == "idle")
+        await ws.send_json({"type": "event", "route": "say", "text": "Welcome in!", "exact": True, "role": "main"})
+        r = await self.reply(ws)
+        self.assertEqual((r["start"]["speaker"], r["start"]["role"], r["start"]["kind"]), ("Wren", "main", "say"))
+        await ws.send_json({"type": "event", "route": "react", "text": "The bell rings.", "role": "nobody"})
+        error, _ = await self.until(ws, lambda m: m["type"] == "error")
+        self.assertEqual(error["code"], "bad_request")
+        senders = [(m["role"], m["sender"]) for m in await self.messages(started["chat_id"])]
+        self.assertEqual(senders, [("char", "Wren"), ("user", "Sam"), ("char", "Ada"), ("char", "Wren")])
+        await ws.send_json({"type": "session.start", "chat_id": "new",
+                            "bindings": [{"character_id": wren["id"]}, {"role": "side", "character_id": 999}]})
+        error, _ = await self.until(ws, lambda m: m["type"] == "error")
+        self.assertEqual(error["code"], "not_found")
+        await ws.close()
+
     async def test_say_during_generation_cancels_and_keeps_the_partial_reply(self):
         ws = await self.connect()
         started = await self.start_session(ws)
@@ -305,7 +336,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         start = next(m for m in frames if m["type"] == "reply.start")
         action = next(m for m in frames if m["type"] == "action")
         self.assertEqual(action, {"type": "action", "name": "sit_down", "message_id": start["message_id"], "args": {},
-                                  "at_chunk": 0})
+                                  "at_chunk": 0, "role": "main"})
         flags = next(m for m in frames if m["type"] == "flags")
         self.assertEqual(flags["flags"], ["pose.sitting"])
         self.assertEqual(frames[-1]["actions"][0], {"name": "sit_down", "available": False})

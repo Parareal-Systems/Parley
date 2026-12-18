@@ -9,6 +9,8 @@ the model and optional rules:
   flags     {set, clear}, as `flags.set` takes them, applied on the server when it fires
   note      a line added to the history when it fires ("{{char}} sits down."), so the model
             knows it happened
+  role      in a chat with several characters: the binding role of the one who can do it. Only
+            that character's replies get it in their decision pass; without it, any character's do
 
 The decision pass: after a reply's text is complete, one short LLM request picks at most one
 eligible action. It stands by itself: the eligible actions as "name: description", what the reply
@@ -34,7 +36,7 @@ MAX_ACTIONS = 32
 MAX_DESCRIPTION = 200
 MAX_NOTE = 500
 NONE = "none"                   # the decision pass's answer when no action fits (a reserved name)
-KINDS = ("reply", "react", "continue", "say")   # the turns a decision pass follows (not the greeting or narration)
+KINDS = ("reply", "react", "continue", "say", "follow_up")   # the turns a decision pass follows (not the greeting or narration)
 MAX_TOKENS = 16                 # the decision pass's answer: one name
 DECIDE_MARK = "[Action check]"
 EXCHANGE_MARK = "Now this exchange:"
@@ -69,6 +71,7 @@ class Action:
     clear_flags: list = field(default_factory=list)
     note: str = ""
     test: object = None             # the compiled `when`: set of flag names -> bool
+    role: str = ""                  # the binding role of the character who can do it ("": any)
 
     def eligible(self, flags, fired: dict | None, now: float) -> bool:
         """Whether it may fire now. `flags`: the active flag names; `fired`: its {"count",
@@ -97,7 +100,8 @@ def parse_action(raw, index: int = 0) -> Action:
     """One declared action from a client. Raises ActionError, naming the action."""
     what = _what(index, raw)
     if not isinstance(raw, dict):
-        raise ActionError(f"{what} must be an object {{name, description, when?, once?, cooldown?, flags?, note?}}.")
+        raise ActionError(f"{what} must be an object {{name, description, when?, once?, cooldown?, flags?, note?, "
+                          "role?}}.")
     name = raw.get("name")
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise ActionError(f"{what}: 'name' is 1-40 characters of a-z, 0-9, _ . and - (lower case).")
@@ -147,8 +151,13 @@ def parse_action(raw, index: int = 0) -> Action:
     note = note.strip()
     if len(note) > MAX_NOTE:
         raise ActionError(f"{what}: 'note' is longer than {MAX_NOTE} characters.")
+    role = raw.get("role")
+    if role is None:
+        role = ""
+    if not isinstance(role, str) or len(role.strip()) > 40:
+        raise ActionError(f"{what}: 'role' is a binding role of the chat (a string of at most 40 characters).")
     return Action(name, description, when.strip(), once, float(cooldown), list(set_flags), list(clear_flags),
-                  note, test)
+                  note, test, role.strip())
 
 
 def parse_actions(raw) -> list[Action]:
@@ -156,7 +165,7 @@ def parse_actions(raw) -> list[Action]:
     if raw is None:
         raw = []
     if not isinstance(raw, list):
-        raise ActionError("'actions' is a list of {name, description, when?, once?, cooldown?, flags?, note?}.")
+        raise ActionError("'actions' is a list of {name, description, when?, once?, cooldown?, flags?, note?, role?}.")
     if len(raw) > MAX_ACTIONS:
         raise ActionError(f"At most {MAX_ACTIONS} actions can be declared.")
     out, seen = [], set()

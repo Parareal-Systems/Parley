@@ -165,6 +165,15 @@ class Devices(unittest.TestCase):
             entry = f"[{name.split('-')[0]}]={self.image(name)}"
             self.assertTrue(re.search(re.escape(entry) + r"[\s)]", script), entry)
 
+    def test_the_published_images_are_the_ones_the_workflow_makes(self):
+        script = (REPO / "ParleyCluster.sh").read_text()
+        workflow = (REPO / ".github" / "workflows" / "images.yml").read_text()
+        made = re.findall(r"- name: (\w+)\n(?:\s+suffix: (\S+)\n)?\s+description:", workflow)
+        self.assertEqual(sorted(made), [("brain", ""), ("mcp", ""), ("voice", ""), ("voice", "-cpu")])
+        self.assertEqual(sorted(re.findall(r"IMAGE\[(\w+)\]=\$registry/parley-(\w+):\$PUBLISHED", script)),
+                         [("brain", "brain"), ("mcp", "mcp"), ("voice", "voice")])
+        self.assertIn('[ "$PARLEY_DEVICE" = gpu ] || suffix=-cpu', script)
+
 
 if __name__ == "__main__":
     unittest.main()

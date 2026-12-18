@@ -77,6 +77,8 @@ spec:
               "QUALITY" "PARLEY_QUALITY"
               "GPU_RESERVE_GB" "PARLEY_GPU_RESERVE_GB"
               "SPEECH_SERVERS" "PARLEY_VOICE_SPEECH_SERVERS"
+              "SHARE_KEY" "PARLEY_VOICE_SHARE_KEY"
+              "FOLLOW_URL" "PARLEY_VOICE_FOLLOW"
               "ELEVENLABS_API_KEY" "" "ELEVENLABS_TTS_MODEL" ""
               "OPENAI_API_KEY" "" "OPENAI_TTS_MODEL" ""
               "GEMINI_API_KEY" "" "GEMINI_TTS_MODEL" "" }}

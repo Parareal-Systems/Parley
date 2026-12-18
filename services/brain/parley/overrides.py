@@ -147,6 +147,12 @@ SETTINGS = [
     _s("PARLEY_NARRATOR_VOICE", "speech", "Narrator's voice", "text"),
     _s("PARLEY_VOICE_TIMEOUT", "speech", "Voice timeout", "float", "Seconds for one sentence.", low=1, high=600),
     _s("PARLEY_TTS_IN_FLIGHT", "speech", "Sentences prepared at once", "int", low=1, high=16),
+    _s("PARLEY_VOICE_SHARE_KEY", "speech", "Key for sharing trained voices", "secret",
+       "Another Parley with the same key may copy the voices trained here. Empty: not shared.",
+       default="", to={"voice": "SHARE_KEY"}),
+    _s("PARLEY_VOICE_FOLLOW", "speech", "Copy trained voices from", "url",
+       "Another Parley's voice service, such as http://192.168.1.20:8782. What is saved there arrives within a "
+       "minute; it needs the same key. Nothing is deleted here.", default="", to={"voice": "FOLLOW_URL"}),
     _s("PARLEY_PLAYBACK_GRACE", "speech", "Playback grace", "float", "Seconds to wait for an app that doesn't report back.", low=0, high=60),
     # ---- microphone
     _s("PARLEY_STT_MODEL", "mic", "Speech model", "text", "A folder in stt/."),

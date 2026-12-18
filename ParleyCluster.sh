@@ -3,7 +3,9 @@
 # Builds the images, hands them to k3s and runs Helm. Everything else is in the chart, charts/parley,
 # and nothing outside the cluster is configured.
 #
-#   ./ParleyCluster.sh            after a change to the code (or .env); more arguments go to helm
+#   ./ParleyCluster.sh                    after a change to the code (or .env); more arguments go to helm
+#   ./ParleyCluster.sh --published        builds nothing: takes the published images of the newest main
+#   ./ParleyCluster.sh --published=1.2.3  the same, for a release (README.md, Published images)
 #
 # After a change to .env or the chart alone, Helm is enough:
 #   helm upgrade parley charts/parley -n parley --reset-then-reuse-values --set-file env=.env \
@@ -15,6 +17,16 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # k3s's kubectl reads a root-only file unless it is told otherwise
 [ -z "${KUBECONFIG:-}" ] && [ -f "$HOME/.kube/config" ] && export KUBECONFIG="$HOME/.kube/config"
+
+PUBLISHED="" HELM_ARGS=()
+for arg in "$@"; do
+    case "$arg" in
+        --published) PUBLISHED=edge ;;
+        --published=?*) PUBLISHED=${arg#*=} ;;
+        *) HELM_ARGS+=("$arg") ;;
+    esac
+done
+set -- "${HELM_ARGS[@]}"
 
 # What the studio's Settings page changed: the services read their own, the chart what the pods are made of
 mkdir -p -m 700 data/overrides/{voice,llm,mcp}
@@ -35,7 +47,6 @@ if [ -n "$(docker compose ps -q --status running)" ]; then
 fi
 
 # ---- build ---------------------------------------------------------------------------------------
-echo "Building the images (quick after the first time)..."
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1      # they hold the build time, so every build would get a new id
 if [ "$PARLEY_DEVICE" = gpu ] && ! grep -qs '^PARLEY_TORCH_INDEX_URL=.' .env && nvidia-smi 2>/dev/null | grep -q 'CUDA Version: 12'; then
     export PARLEY_TORCH_INDEX_URL="${PARLEY_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu126}"      # as in ParleyServer.sh
@@ -46,8 +57,23 @@ if [ "$PARLEY_DEVICE" = cpu ]; then
 else
     IMAGE+=([voice]=parley-voice [llm]=ghcr.io/ggml-org/llama.cpp:server-cuda)
 fi
-docker compose --progress quiet build brain voice
-docker build -q -t parley-mcp services/mcp >/dev/null
+if [ -n "$PUBLISHED" ]; then
+    if [ "$PARLEY_DEVICE" = gpu ] && nvidia-smi 2>/dev/null | grep -q 'CUDA Version: 12'; then
+        echo "The published voice image needs a newer NVIDIA driver (CUDA 13). Without --published, this builds one that fits." >&2
+        exit 1
+    fi
+    registry=ghcr.io/xander-rudolph suffix=""
+    [ "$PARLEY_DEVICE" = gpu ] || suffix=-cpu
+    IMAGE[brain]=$registry/parley-brain:$PUBLISHED
+    IMAGE[mcp]=$registry/parley-mcp:$PUBLISHED
+    IMAGE[voice]=$registry/parley-voice:$PUBLISHED$suffix
+    echo "Downloading the published images ($PUBLISHED$suffix; several GB the first time)..."
+    for name in brain mcp voice; do docker pull -q "${IMAGE[$name]}"; done
+else
+    echo "Building the images (quick after the first time)..."
+    docker compose --progress quiet build brain voice
+    docker build -q -t parley-mcp services/mcp >/dev/null
+fi
 docker image inspect "${IMAGE[llm]}" >/dev/null 2>&1 || docker pull "${IMAGE[llm]}"
 
 VALUES=(--set-string "dataDir=$PWD" --set "uid=$(id -u),gid=$(id -g)")

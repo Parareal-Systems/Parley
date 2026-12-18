@@ -27,12 +27,12 @@ The server refuses browser pages from other sites: an `Origin` header that isn't
 |---|---|---|
 | `hello` | `client`, `version`, `protocol: 2`, `capabilities: {audio, mic}` | first frame. `audio: "wav-http"` makes this an **audio client** (below) |
 | `ping` | `t` (optional, echoed) | keep-alive |
-| `session.start` | `chat_id`: an id or `"new"`; `bindings: [{role, character_id, target}]` (at most 8); `scenario_id`? | resume a chat, or create one. `role` defaults to `"main"`. `target` is the client's own name for whatever voices the role (a model, an avatar, an object); the server stores it and never reads it. With `"new"` and no `character_id`, the first character is used. `scenario_id` is read only with `"new"`: the chat starts in that scenario (Scenarios); an unknown id answers `not_found`. So does a `chat_id` that no longer exists (deleted, or expired: see `lists`) |
+| `session.start` | `chat_id`: an id or `"new"`; `bindings: [{role, character_id, target}]` (at most 8); `scenario_id`? | resume a chat, or create one. `role` defaults to `"main"`. Every character the bindings name speaks, the first one's being the chat's main character (Group chats); a `character_id` that doesn't exist answers `not_found`. `target` is the client's own name for whatever voices the role (a model, an avatar, an object); the server stores it and never reads it. With `"new"` and no `character_id`, the first character is used. `scenario_id` is read only with `"new"`: the chat starts in that scenario (Scenarios); an unknown id answers `not_found`. So does a `chat_id` that no longer exists (deleted, or expired: see `lists`) |
 | `session.stop` | – | |
 | `chat.history` | `chat_id`?, `before_id`?, `limit`? (default 50, at most 200) | answered with `history` (Chat history). Without `chat_id`: the session's chat. Needs no session when `chat_id` is given |
 | `say` | `text`, `reply` (bool, default true) | a user message. A reply in progress is cancelled first (see Turns) |
 | `command` | `name`: `regenerate`, `rollback`, `continue` or `new_chat` | |
-| `event` | `route`, `text`, `key`?, `priority`? (`low`/`normal`/`urgent`), `source`?, `ttl`? (seconds), `exact`? (bool, default false) | things that happened, reported by the client; routes below. `exact` is for `say` and `narrate` |
+| `event` | `route`, `text`, `key`?, `priority`? (`low`/`normal`/`urgent`), `source`?, `ttl`? (seconds), `exact`? (bool, default false), `role`? | things that happened, reported by the client; routes below. `exact` is for `say` and `narrate`; `role` (a binding role of the chat) for `say` and `react`, in a group chat: who says the line, or who answers (Group chats). An unknown role answers `bad_request` |
 | `profile.set` | `profile`: `quiet`, `balanced` or `talkative` | the chat's reply profile (Turns). Stored with the chat; every client in it gets `profile`. Anything else answers `bad_request` |
 | `context.set` | `key`, `text`, `when`? (flag expression), `position`? (`tail` or `system`), `ttl`? | keyed prompt text, replaced by key |
 | `context.clear` | `key` or `prefix` | |
@@ -45,7 +45,7 @@ The server refuses browser pages from other sites: an `Origin` header that isn't
 | `mic` | `mode`, `ptt` | superseded by `mic.start`'s `mode`: checked, then ignored |
 | `model.select` | `model`: an id from `models` | switch the server-wide model (Models). Needs no session |
 | `character.get` | `id` | answered with `character` (Characters). Needs no session |
-| `attitude.set` | `score`: -100 to 100 | sets how the character feels about the user (Attitude). Every client in the chat gets `attitude` |
+| `attitude.set` | `score`: -100 to 100, `role`? | sets how the character feels about the user (Attitude); in a group chat `role` says which character (default: the main one). Every client in the chat gets `attitude` |
 | `character.update` | `id`, `fields: {...}` | a partial update; every client gets `character` (Characters). Needs no session |
 | `character.create` | `fields`? `{...}`, `copy_from`? (a character id) | a new character, blank or copied; every client gets `character` and `lists`. Needs no session |
 | `character.delete` | `id` | deletes the character and its chats; every client gets `character.deleted` and `lists` (Characters). Needs no session |
@@ -55,7 +55,7 @@ The server refuses browser pages from other sites: an `Origin` header that isn't
 | `scenario.delete` | `id` | its chats go on without it; every client gets `scenario.deleted` and `lists` (Scenarios). Needs no session |
 | `voices.list` | – | answered with `voices`. Needs no session |
 | `tts` | `text` (at most 500 characters), `character_id`?, `ref`? (a string of at most 100 characters, or a number) | speak one line outside the chat (One-off speech); answered with `tts.audio`. Needs no session |
-| `actions.declare` | `actions: [{name, description, when?, once?, cooldown?, flags?, note?}]` (at most 32) | replaces this connection's actions in the session's chat; answered with `actions` (Actions) |
+| `actions.declare` | `actions: [{name, description, when?, once?, cooldown?, flags?, note?, role?}]` (at most 32) | replaces this connection's actions in the session's chat; answered with `actions` (Actions) |
 | `action.run` | `name` | fires a declared action now, as if the model had picked it (Actions) |
 | `suggest` | – | reserved; answers `error` `not_implemented` |
 
@@ -86,19 +86,19 @@ The server refuses browser pages from other sites: an `Origin` header that isn't
 | `welcome` | `server`, `version`, `protocol`, `user` (the user's name in prompts), `features` (below) |
 | `lists` | `characters: [{id, name, tags}]`, `scenarios: [{id, name}]`, `chats: [{id, character_id, title, updated, messages}]`. Sent again whenever they change. A chat that nobody has used for the server's keep time (4 hours by default) and that no client has open is deleted, and `lists` is sent without it; a client holding its id should go back to a new chat. |
 | `models` | `current` (an id or null), `status`: `loaded` / `loading` / `failed` / `none`, `progress` (0..1 or null), `error` (or null), `default` (an id or null), `items: [{id, size_gb, status}]`, `hold` (null, or `{by, reason}` while the GPU is lent out) (Models). After `lists` on every `hello`, and to every client on every change |
-| `session.started` | `chat_id`, `resumed`, `character: {id, name}`, `bindings: [{role, character_id, target, name}]`, `flags`, `actions` (as in the `actions` frame), `state`, `profile` (the chat's reply profile in effect), `scenario` (`{id, name}` or null), `attitude` (`{score, level, change, why}` or null; Attitude). Always followed by `history` |
+| `session.started` | `chat_id`, `resumed`, `character: {id, name}`, `bindings: [{role, character_id, target, name}]`, `flags`, `actions` (as in the `actions` frame), `state`, `profile` (the chat's reply profile in effect), `scenario` (`{id, name}` or null), `attitude` (the main character's `{score, level, change, why}`, or null; Attitude), `attitudes` (every character's, each with its `role` and `name`, or null). Always followed by `history` |
 | `history` | `chat_id`, `messages: [{id, role, sender, text, heard_text, created}]`, `more` (Chat history) |
 | `session.ended` | `chat_id`, `reason`? |
-| `state` | `state`: `idle` / `thinking` / `speaking`; `speaker` (`"Narrator"` during a narration) |
-| `reply.start` | `message_id`, `speaker`, `role` (the binding role, or `narrator`), `kind`: `greeting` / `reply` / `react` / `continue` / `say` / `narration`. A narration has `speaker: "Narrator"`, `role: "narrator"` |
+| `state` | `state`: `idle` / `thinking` / `speaking`; `speaker` (`"Narrator"` during a narration). The same state comes again only with another speaker: in a group chat, `thinking` names whoever spoke last until the server has picked who answers (Group chats) |
+| `reply.start` | `message_id`, `speaker`, `role` (the speaking character's binding role, or `narrator`), `kind`: `greeting` / `reply` / `react` / `continue` / `say` / `narration` / `follow_up` (a second character answers the first; Group chats). A narration has `speaker: "Narrator"`, `role: "narrator"` |
 | `reply.chunk` | `message_id`, `index`, `text`, `emotion` (or null), `audio` (`"/audio/<id>.wav"` or null), `duration` (seconds or null), `range: [start, end]` (characters in the full reply) |
 | `reply.end` | `message_id`, `speaker`, `text`, `chunks`, `timing: {first_text, first_audio, first_chunk, total}` (seconds from turn start) |
 | `reply.cancel` | `message_id`, `heard_text` |
 | `flags` | `flags`: the active names |
 | `actions` | `actions: [{name, available}]`: the chat's declared actions and whether each can fire now (Actions) |
-| `action` | `name`, `message_id` (the reply it follows, or null after `action.run`), `args` (`{}` for now), `at_chunk` (the reply chunk it goes with, or null) (Actions) |
+| `action` | `name`, `message_id` (the reply it follows, or null after `action.run`), `args` (`{}` for now), `at_chunk` (the reply chunk it goes with, or null), `role` (the binding role of the character who does it) (Actions) |
 | `profile` | `profile`: the chat's reply profile, after `profile.set` (Turns) |
-| `attitude` | `chat_id`, `score`, `level`, `change`, `why` (Attitude) |
+| `attitude` | `chat_id`, `score`, `level`, `change`, `why`, `role` and `name` (whose it is) (Attitude) |
 | `scenario` | `scenario: {id, name, setting, flags, lore: [{keys, text}], profile}` (Scenarios) |
 | `scenario.deleted` | `id`, `name` (Scenarios) |
 | `character` | `character: {id, name, description, personality, scenario, first_mes, mes_example, system_prompt, post_history_instructions, creator_notes, tags, voice: {voice, fx, rate, pitch, volume, language}}` (Characters) |
@@ -196,18 +196,19 @@ A client can tell the server what its character can do: sit down, wave, pour a d
   - `cooldown` (optional, seconds): after it fires, it is not available for this long.
   - `flags` (optional): `{set, clear}`, as `flags.set` takes them, applied when it fires.
   - `note` (optional, at most 500 characters): a line added to the chat history when it fires, with `{{char}}`/`{{user}}` filled in ("Wren sits down."), so the model knows it happened. It is stored with role `event` and sender `action`. No reply follows.
+  - `role` (optional): in a group chat, the binding role of the only character who can do it. Only that character's replies get it in their decision; without it, every character's do. A role the chat doesn't have answers `bad_request`.
 - **A bad list** answers `bad_request`, naming the action, and changes nothing.
 
 **`actions {actions: [{name, available}]}`** lists the chat's actions and whether each can fire now. It answers every `actions.declare`. Every client in the chat gets it again whenever availability changes: flags change, a cooldown ends, a `once` action is used, or a client with actions leaves. `session.started`'s `actions` holds the same list.
 
-**The decision.** After each reply to `say`, a `react` event, `continue` or `regenerate`, and after a `say` event's line the model wrote (Turns, Forced lines), if at least one action is available:
+**The decision.** After each reply to `say`, a `react` event, `continue` or `regenerate`, after a follow-up (Group chats), and after a `say` event's line the model wrote (Turns, Forced lines), if at least one action is available:
 - the server sends the model one extra request once the reply's text is complete: the available actions as `name: description`, what the reply answers (the user's lines, or the events) and the reply. Earlier history isn't part of it, so a description should say when to use the action. The answer is one name or `none`; with llama.cpp a grammar allows nothing else;
 - it runs beside the reply and never delays its text or audio. `action` usually arrives while the first chunks play, and it may come before `reply.end`;
 - the greeting gets no decision, nor does a narration or an exact line, nor a reply cancelled before its text was complete. A new turn (`say`, an event's reply, a command, `interrupt`) drops a decision still pending;
 - there is no decision while no model is ready (loading, or the GPU is lent out).
 
 **When an action fires,** the server applies its flags, starts its cooldown (or uses up `once`) and adds its note. Then every client in the chat gets, in order:
-1. `{"type": "action", "name", "message_id", "args": {}, "at_chunk"}`. `message_id` is the reply that led to it, or null after `action.run`. `args` is empty for now. `at_chunk` is below;
+1. `{"type": "action", "name", "message_id", "args": {}, "at_chunk", "role"}`. `message_id` is the reply that led to it, or null after `action.run`. `args` is empty for now. `at_chunk` is below. `role` is the binding role of the character who does it: the action's own `role`, else the reply's speaker, else (after `action.run`) the main character;
 2. `flags`, if the action has flags;
 3. `actions`, if availability changed.
 
@@ -221,27 +222,53 @@ With `pour_drink` declared as above (`"Pour {{user}} a cup of tea."`):
 ```
 ← {"type":"reply.chunk","message_id":57,"index":0,"text":"You look tired after that long walk.",…}
 ← {"type":"reply.chunk","message_id":57,"index":1,"text":"Let me make you some tea.",…}
-← {"type":"action","name":"pour_drink","message_id":57,"args":{},"at_chunk":1}
+← {"type":"action","name":"pour_drink","message_id":57,"args":{},"at_chunk":1,"role":"main"}
 ```
 
 The second chunk mentions tea, so a client starts pouring as it plays chunk 1. The action may arrive before that chunk does; a client that has already played it starts the animation at once.
 
 **`action.run {name}`** fires a declared action now, as if the model had picked it: for buttons and tests. A name that isn't declared answers `not_found`; one that isn't available now answers `action_unavailable`.
 
+## Group chats
+
+A chat whose bindings name more than one character is a group chat: every one of them speaks, each as their own binding.
+
+```
+→ {"type":"session.start","chat_id":"new","bindings":[
+     {"role":"main","character_id":1,"target":"avatar-1"},
+     {"role":"side","character_id":2,"target":"avatar-2"}]}
+← {"type":"session.started",…,"bindings":[{"role":"main","character_id":1,"target":"avatar-1","name":"Wren"},
+                                          {"role":"side","character_id":2,"target":"avatar-2","name":"Ada"}],…}
+← {"type":"reply.start","message_id":60,"speaker":"Wren","role":"main","kind":"greeting"}   … the main character greets
+→ {"type":"say","text":"Hi Wren, is Ada coming over?"}
+← {"type":"reply.start","message_id":62,"speaker":"Wren","role":"main","kind":"reply"}      … chunks, reply.end
+← {"type":"reply.start","message_id":63,"speaker":"Ada","role":"side","kind":"follow_up"}  … chunks, reply.end
+```
+
+- **The main character** is the first binding's. It greets, its own chat model is used for every reply (Models), `session.started.attitude` and `attitude.set` without a `role` are its, and a `say` event without a `role` is its line.
+- **Who answers the user:** the character the user's line names first, by their whole name or its first word ("Ada" for "Ada Lane", but never a word such as "The" or "Captain"). A line of three words or fewer ("And then?") goes to whoever spoke last. Any other line that names nobody goes to the one the model picks, in one short extra request before the reply: who is there, the last few lines and the new one. It may take up to 6 s; without a usable answer, whoever spoke last answers. Meanwhile `state` says `thinking` with whoever spoke last, and again with the one picked if that is someone else. A `react` event's reply goes to the character of its `role`, else of the newest held event's `role`, else to the one the model picks. `continue` and `regenerate` keep the character of the last reply.
+- **Follow-ups:** when a reply to the user or to events names another character, that character answers it next, in a turn of kind `follow_up`, once its speech has ended. A follow-up is never followed up, so there is at most one per user line. It doesn't happen while the user is talking (a client's microphone is in the middle of an utterance), and any input, a forced line or held events drop it.
+- **Each character speaks in their own voice** (`extensions.parley`), and a reply stops at their sentence limit. `reply.start`, `reply.end` and `state` name the speaker; history messages carry it as `sender`.
+- **Stored messages** are role `char`, with the character's name as `sender`.
+- **A character never speaks another's lines.** A reply that opens with another character's name ("Wren: …" in Ada's turn) is written again once, before anything of it is sent; if the second one does it too, the name is cut. A name label is never spoken, also after an emotion tag.
+- **Each character has their own attitude** toward the user, checked after their own replies and shown in their own turns. Every `attitude` frame says whose it is (`role`, `name`); after `rollback` and `regenerate` every character's comes again.
+- **One prompt for the whole group:** every card, then the history with each character's lines labelled by name. Only the end says whose turn it is, so the model's prompt cache holds across speakers. A card's own system prompt, and the usual situation of every card but the main one, are left out.
+- **A character deleted** while in someone else's group chat leaves it; the chat goes on. The chat belongs to its main character: deleting that one deletes it, and `lists`' `chats` give it under that character's id.
+
 ## Attitude
 
-How the character feels about the user, in one chat. After a reply to something the user said or did, the server asks the model how the character, with this personality, takes it. The same firm order can win one character over and put another off.
+How the character feels about the user, in one chat. After a reply to something the user said or did, the server asks the model how the character, with this personality, takes it. The same firm order can win one character over and put another off. In a group chat every character has their own, checked after their own replies (Group chats).
 
 ```json
-{"type": "attitude", "chat_id": 7, "score": 14, "level": "warm", "change": 14, "why": "Sam thanked Wren"}
+{"type": "attitude", "chat_id": 7, "score": 14, "level": "warm", "change": 14, "why": "Sam thanked Wren", "role": "main", "name": "Wren"}
 ```
 
 - **`score`** runs from -100 to 100. **`level`** is its name: `hostile`, `cold`, `annoyed`, `neutral`, `warm`, `fond` or `devoted`. Use either to pick an animation or a face.
 - **`change` and `why`:** the last step and what it was for, in the model's words (an event's own words for an event). They are 0 and "" at the start and after `attitude.set`.
-- **When it comes:** after the reply's `reply.end`, usually while it is still being spoken, and only when something changed. `session.started` carries the same four fields as `attitude` (null while the feature is off). It also comes after `regenerate` and `rollback`, which take the effect of what they delete back.
+- **When it comes:** after the reply's `reply.end`, usually while it is still being spoken, and only when something changed. `session.started` carries the same four fields as `attitude` (null while the feature is off), and in `attitudes` every character's with its `role` and `name`. It also comes after `regenerate` and `rollback`, which take the effect of what they delete back: one frame for each character.
 - **What counts:** the user's lines, and `react` events whose text names the user (`{{user}}`, the user's name, "user" or "player").
 - **It shows in the next replies:** the prompt says how the character feels and why, and the character acts on it without announcing it.
-- **`attitude.set {score}`** sets it, for a client's own events or to try one out. A chat without a message yet answers `bad_request`.
+- **`attitude.set {score, role?}`** sets it, for a client's own events or to try one out: the main character's, or the one of `role` in a group chat. A chat without a message yet, or a role the chat doesn't have, answers `bad_request`.
 - **`change` follows the character's `temperament`** (Characters): the same insult moves a `volatile` one five times as far as a `stoic` one.
 - **Per character** (Characters, `attitude`): `wins_over` and `puts_off` (what they like and can't stand, up to 300 characters each) and `attitude_start` (the score a new chat starts at).
 

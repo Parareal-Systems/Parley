@@ -26,6 +26,14 @@ One ChatRuntime per chat that has at least one connected session. It owns:
     that is never stored. An urgent one cancels the turn in progress; any other waits for it
     to end (at most one waits; a newer one replaces it) and goes before held react events.
     A narrator turn is stored with role "narration" and voiced with the narrator's voice.
+  * repeats: a reply that is one of the character's last few lines again, or the start of one,
+    is written again once, with a note asking for new words (prompt.REPEAT_INSTRUCTION). Chunks
+    that could still be such a repeat are voiced but held back, so nothing of it goes out.
+  * the cast: every character the chat's bindings name speaks, the main one (the chat's character)
+    first. A user's line goes to the character it names first, else to the one a short LLM
+    request picks (group.py; whoever spoke last if it fails); a reply that names another
+    character makes that one answer it once (a follow-up turn) before the user speaks again.
+    One prompt for all of them (prompt.py, group chats).
   * the model: a reply (not a greeting) waits in "thinking" while the server-wide model
     loads (models.ModelManager), and fails with model_unavailable if there is none.
   * actions (P3): what each connection declared (actions.py). After a reply's text is complete,
@@ -42,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -50,20 +59,26 @@ from datetime import datetime
 from . import log
 from . import actions as act
 from .chatstate import Contexts, Flags, StateError
-from .chunker import Chunk, SentenceChunker, display_text, split_text, strip_labels
+from .chunker import TAG_RE, Chunk, SentenceChunker, display_text, label_re, split_text, strip_labels
 from .config import PROFILES
 from .cards import card_model
 from .models import ModelError, ModelUnavailable
-from .prompt import CONTINUE_INSTRUCTION, Budgets, PromptBuilder, macros, narrate_instruction, say_instruction
+from .prompt import (CONTINUE_INSTRUCTION, OWN_WORDS_INSTRUCTION, REPEAT_INSTRUCTION, REPEAT_WINDOW, Budgets,
+                     PromptBuilder, follow_instruction, line_words, macros, narrate_instruction, say_instruction)
 from .providers import system_role_for
 from .scenarios import lore_book, scenario_view
 from . import attitude as att
+from . import group as grp
 from . import temperament
 from .speech import Timeline, VoiceError, emotion_voice, heard_chunks, heard_text, voice_params
 from .sse import LLMError
 from .summary import Summarizer, plan
 
 EVENT_ROUTES = ("state", "note", "react", "narrate", "say", "drop")
+FOLLOW_UP = "follow_up"     # the kind of a turn where a second character answers the first
+# Words that may open a character's name but don't call them ("The Captain" is called by its whole name)
+NOT_A_NAME = {"the", "a", "an", "old", "young", "little", "big", "mr", "mrs", "ms", "miss", "dr", "sir", "lady",
+              "lord", "captain", "uncle", "aunt", "auntie", "grandma", "grandpa", "professor", "doctor"}
 FORCED_ROUTES = {"say": "say", "narrate": "narration"}     # event route -> the turn's kind
 PRIORITIES = ("low", "normal", "urgent")
 NARRATOR = "Narrator"       # the narrator's name: reply.start speaker, message sender
@@ -119,7 +134,14 @@ class Reply:
     text: str = ""                                 # the stored text
     meta: dict = field(default_factory=dict)
     speaker: str = ""                              # the character's name, or NARRATOR
-    attitude: dict | None = None                   # what the attitude check made of it (attitude.py)
+    attitudes: dict = field(default_factory=dict)  # attitude slot -> what the check or attitude.set kept on it
+    who: dict | None = None                        # the character who speaks it (None: a narration)
+    repeats: list = field(default_factory=list)    # the words of the lines it must not be (empty: no check)
+    held: list = field(default_factory=list)       # (chunk, task) that could still be a repeat, not sent yet
+    again: str = ""                                # why it was written again: "repeat" or "speaker" (first try)
+    others: object = None                          # group: the other characters' name labels, while checked
+    wrong: bool = False                            # it began with another character's name label
+    labels: list = field(default_factory=list)     # the name labels cut from it (default: the speaker's)
 
 
 def heard_from_playback(text: str, chunks: list[dict], reports: list[dict], assumed=()) -> str:
@@ -148,6 +170,7 @@ class ChatRuntime:
         self.contexts = Contexts()
         self.flags = Flags(self.store.load_flags(self.chat_id))
         self.state = "idle"
+        self.state_speaker: str | None = None           # who the last `state` frame named
         self.turn: asyncio.Task | None = None
         self.current: Reply | None = None
         self.pending_events: list[dict] = []
@@ -165,12 +188,143 @@ class ChatRuntime:
         self.judging: asyncio.Task | None = None        # the attitude check after a reply (attitude.py)
         self.forced: dict | None = None                 # a `say` / `narrate` line waiting for the turn to end
         self.forced_timer: asyncio.Task | None = None   # starts it once the chat is free
+        self.others: list[dict] = self._load_others()  # the other characters of the chat's bindings
+        self.follow: dict | None = None                 # a follow-up waiting for the turn to end: {who, after}
+        self.follow_timer: asyncio.Task | None = None   # starts it
 
     # ---- basics -------------------------------------------------------------------
 
     @property
     def card(self) -> dict:
         return self.character.get("card") or {}
+
+    # ---- the cast: the main character, then the other bindings' --------------------------
+
+    def _load_others(self) -> list[dict]:
+        out, seen = [], {self.character.get("id")}
+        for b in self.chat.get("bindings") or []:
+            cid = b.get("character_id") if isinstance(b, dict) else None
+            if cid is None or cid in seen:
+                continue
+            seen.add(cid)
+            other = self.store.get_character(cid)
+            if other is not None:                       # deleted since: the chat goes on without it
+                out.append(other)
+        return out
+
+    @property
+    def cast(self) -> list[dict]:
+        """The chat's characters: the main one first, then each other binding's, once each."""
+        return [self.character] + self.others
+
+    @property
+    def group(self) -> bool:
+        return bool(self.others)
+
+    def is_main(self, who: dict | None) -> bool:
+        return who is None or who.get("id") == self.character.get("id")
+
+    @staticmethod
+    def card_of(who: dict) -> dict:
+        return who.get("card") or {}
+
+    def name_of(self, who: dict | None) -> str:
+        who = who or self.character
+        return self.card_of(who).get("name") or who.get("name") or "Character"
+
+    def role_of(self, who: dict | None) -> str:
+        """The binding role of a character ("main" unless the session said otherwise)."""
+        cid = (who or self.character).get("id")
+        for b in self.chat.get("bindings") or []:
+            if isinstance(b, dict) and b.get("character_id") == cid and b.get("role"):
+                return str(b["role"])
+        return "main"
+
+    def by_role(self, role: str) -> dict | None:
+        """The character a binding role names, or None."""
+        for b in self.chat.get("bindings") or []:
+            if isinstance(b, dict) and b.get("role") == role:
+                return next((c for c in self.cast if c.get("id") == b.get("character_id")), None)
+        return None
+
+    def by_name(self, name: str | None) -> dict | None:
+        return next((c for c in self.cast if self.name_of(c) == name), None) if name else None
+
+    def max_sentences_of(self, who: dict | None) -> int:
+        value = ((self.card_of(who or self.character).get("extensions") or {}).get("parley") or {}).get("max_sentences")
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+        return self.settings.max_sentences
+
+    def named(self, text: str, skip: dict | None = None) -> dict | None:
+        """The character `text` names first (whole name, or the first word of it), but `skip`; or None."""
+        best = None
+        for c in self.cast:
+            if skip is not None and c.get("id") == skip.get("id"):
+                continue
+            name = self.name_of(c)
+            calls = {name}
+            first = name.split()[0] if name.split() else ""
+            if first and first != name and first.lower().strip(".") not in NOT_A_NAME:
+                calls.add(first)
+            for call in calls:
+                found = re.search(rf"(?<!\w){re.escape(call)}(?!\w)", text or "", re.IGNORECASE)
+                if found and (best is None or found.start() < best[0]):
+                    best = (found.start(), c)
+        return best[1] if best else None
+
+    def last_speaker(self) -> dict:
+        """The character who spoke last in the chat, else the main one."""
+        if self.group:
+            for m in reversed(self.store.list_messages(self.chat_id)):
+                if m["role"] == "char" and (m["text"] or "").strip():
+                    return self.by_name(m["sender"]) or self.character
+        return self.character
+
+    def answerer(self, text: str) -> dict:
+        """Who answers a line of the user's without asking the model: the character it names first, else
+        whoever spoke last."""
+        if not self.group:
+            return self.character
+        return self.named(text) or self.last_speaker()
+
+    def _recent_lines(self, skip_id: int | None = None) -> list[str]:
+        """The last lines of the chat as "Name: text", for the pick (group.pick_messages)."""
+        out = []
+        for h in self.history()[-(grp.RECENT + 1):]:
+            if h["id"] == skip_id or not (h["text"] or "").strip():
+                continue
+            if h["role"] == "user":
+                out.append(f"{self.user_name}: {h['text']}")
+            elif h["role"] in ("char", "narration"):
+                name = h["sender"] or (NARRATOR if h["role"] == "narration" else self.char_name)
+                out.append(f"{name}: {display_text(h['text'], [name])}")
+            elif h["role"] in ("event", "note"):
+                out.append(f"({h['text']})")
+        return out[-grp.RECENT:]
+
+    async def _pick(self, line: str, model, fallback: dict, skip_id: int | None = None) -> dict:
+        """Who answers `line` in a group chat when it names nobody: one short LLM request (group.py),
+        else `fallback` (whoever spoke last)."""
+        order = [fallback] + [c for c in self.cast if not self.is_same(c, fallback)]   # a small model leans first
+        names = [self.name_of(c) for c in order]
+        request = grp.pick_messages(self.user_name, [(self.name_of(c), self.card_of(c)) for c in order],
+                                    self._recent_lines(skip_id), self.name_of(fallback), line)
+        extra = {"dry_multiplier": 0} if self.settings.llm_dry_multiplier > 0 else {}   # no penalty for a name
+        t0 = time.monotonic()
+        try:
+            async with asyncio.timeout(grp.PICK_TIMEOUT + 1):
+                answer = await self.llm.complete(request, max_tokens=grp.MAX_TOKENS, model=model,
+                                                 grammar=grp.grammar(names), temperature=0, timeout=grp.PICK_TIMEOUT,
+                                                 **extra)
+        except (LLMError, TimeoutError) as e:
+            log(f"[turn] chat {self.chat_id}: the pick failed ({e or 'too slow'}); "
+                f"{self.name_of(fallback)} answers, having spoken last")
+            return fallback
+        who = self.by_name(grp.parse(answer, names))
+        log(f"[turn] chat {self.chat_id}: {self.name_of(who or fallback)} answers "
+            f"({'picked' if who else 'no usable pick: spoke last'}, {time.monotonic() - t0:.2f} s)")
+        return who or fallback
 
     @property
     def char_name(self) -> str:
@@ -182,19 +336,12 @@ class ChatRuntime:
 
     @property
     def role(self) -> str:
-        """The binding role of the speaking character ("main" unless the session said otherwise)."""
-        cid = self.character.get("id")
-        for b in self.chat.get("bindings") or []:
-            if isinstance(b, dict) and b.get("character_id") == cid and b.get("role"):
-                return str(b["role"])
-        return "main"
+        """The main character's binding role."""
+        return self.role_of(self.character)
 
     @property
     def max_sentences(self) -> int:
-        value = ((self.card.get("extensions") or {}).get("parley") or {}).get("max_sentences")
-        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-            return value
-        return self.settings.max_sentences
+        return self.max_sentences_of(self.character)
 
     @property
     def profile(self) -> str:
@@ -214,7 +361,7 @@ class ChatRuntime:
     @property
     def idle(self) -> bool:
         """Nothing running or about to: no turn (speech included), no held events or line, no decision pass."""
-        return (not self.busy and not self.pending_events and self.forced is None
+        return (not self.busy and not self.pending_events and self.forced is None and self.follow is None
                 and (self.react_timer is None or self.react_timer.done())
                 and (self.deciding is None or self.deciding.done())
                 and (self.judging is None or self.judging.done()))
@@ -233,11 +380,13 @@ class ChatRuntime:
             await sub.send(msg)
 
     async def set_state(self, state: str, speaker: str | None = None):
-        """`speaker`: who is thinking or speaking (the character unless it is the narrator)."""
-        if state == self.state:
+        """`speaker`: who is thinking or speaking (the character unless it is the narrator). The same state
+        goes out again only with another speaker: in a group chat, once the pick says who answers."""
+        speaker = (speaker or self.char_name) if state in ("thinking", "speaking") else None
+        if state == self.state and speaker == self.state_speaker:
             return
         self.state = state
-        speaker = (speaker or self.char_name) if state in ("thinking", "speaking") else None
+        self.state_speaker = speaker
         await self.broadcast({"type": "state", "state": state, "speaker": speaker})
 
     def message_count(self) -> int:
@@ -266,15 +415,29 @@ class ChatRuntime:
             out.append({"role": m["role"], "text": text, "sender": m["sender"], "id": m["id"]})
         return out
 
+    def recent_lines(self, who: dict | None = None) -> list[tuple]:
+        """The words of a character's last few lines (prompt.REPEAT_WINDOW), as the prompt has them."""
+        name, out = self.name_of(who), []
+        for h in reversed(self.history()):
+            if h["role"] == "char" and (h["sender"] or self.char_name) == name and h["text"].strip():
+                out.append(line_words(h["text"]))
+                if len(out) >= REPEAT_WINDOW:
+                    break
+        return [w for w in out if w]
+
     def scenario(self) -> dict | None:
         """The chat's scenario (scenarios.scenario_view), read afresh so edits apply from the next turn."""
         scenario_id = self.chat.get("scenario_id")
         return scenario_view(self.store.get_scenario(scenario_id)) if scenario_id else None
 
-    def build_prompt(self, kind: str = "reply", events: list[dict] = (), line: str | None = None, model=None):
+    def build_prompt(self, kind: str = "reply", events: list[dict] = (), line: str | None = None, model=None,
+                     again: bool = False, who: dict | None = None, after: str = "", own_words: bool = False):
         """The prompt for a turn of `kind`. `line`: what a prompted `say` is about, or what a
         narrator turn narrates; its instruction goes in the tail and is never stored. `model`
-        (default: the current one) decides the system role: hosted models get a native one."""
+        (default: the current one) decides the system role: hosted models get a native one.
+        `again`: the first try repeated a line, so the tail asks for new words. `who`: the character
+        who speaks (default: the main one). `after`: for a follow-up, whose line it answers.
+        `own_words`: the first try began with another character's name, so the tail asks for this one's."""
         flags = self.flag_names()
         contexts = [c.to_dict() for c in self.contexts.active(flags)]
         scenario = self.scenario()
@@ -285,64 +448,89 @@ class ChatRuntime:
             instruction = say_instruction(line)
         elif kind == "narration":
             closing = narrate_instruction(line or "")
+        elif kind == FOLLOW_UP and after:
+            instruction = follow_instruction(after)
+        if again:
+            instruction = " ".join(i for i in (instruction, REPEAT_INSTRUCTION) if i)
+        if own_words:
+            instruction = " ".join(i for i in (instruction, OWN_WORDS_INSTRUCTION) if i)
         summary = self.summary()
         if model is None and self.hub.models is not None:
             model = self.own_model() or self.hub.models.chosen()
         holds = self.hub.models.context_of(model) if self.hub.models is not None else None
         builder = PromptBuilder(Budgets.from_settings(self.settings, holds), system_role=system_role_for(self.settings, model))
         return builder.build(
-            card=self.card, user_name=self.user_name, history=self.history(summary["upto_id"] if summary else 0),
+            card=self.card_of(who or self.character), user_name=self.user_name,
+            history=self.history(summary["upto_id"] if summary else 0),
             scenario=scenario["setting"] if scenario else "", scenario_lore=lore_book(scenario),
             summary=summary["text"] if summary else "",
             contexts=contexts, events=[e["text"] for e in events], instruction=instruction, closing=closing,
             now=datetime.now(), max_sentences=self.max_sentences,
-            attitude=self.attitude_line() if kind != "narration" else "")
+            attitude=self.attitude_line(who) if kind != "narration" else "",
+            cast=[self.card_of(c) for c in self.cast] if self.group else ())
 
     # ---- attitude -----------------------------------------------------------------
 
-    def attitude(self) -> att.Attitude:
-        """How the character feels about the user by now, from the messages that are there."""
-        return att.current(self.store.list_messages(self.chat_id), self.card)
+    def attitude_slot(self, who: dict | None) -> str | None:
+        """Where a character's attitude is kept in a message's meta (attitude.entry): None for the main one."""
+        return None if self.is_main(who) else str(who.get("id"))
 
-    def attitude_line(self) -> str:
+    def attitude(self, who: dict | None = None) -> att.Attitude:
+        """How a character (default: the main one) feels about the user by now, from the messages there are."""
+        who = who or self.character
+        return att.current(self.store.list_messages(self.chat_id), self.card_of(who), self.attitude_slot(who))
+
+    def attitudes(self) -> list[dict]:
+        """Every character's attitude, with their binding role and name (session.started, the inspector)."""
+        return [dict(self.attitude(c).to_dict(), role=self.role_of(c), name=self.name_of(c)) for c in self.cast]
+
+    def attitude_line(self, who: dict | None = None) -> str:
         if not self.settings.attitude:
             return ""
-        return att.prompt_line(self.attitude(), self.char_name, self.user_name, self.temperament().shows)
+        return att.prompt_line(self.attitude(who), self.name_of(who), self.user_name, self.temperament(who).shows)
 
-    def temperament(self) -> temperament.Temperament:
-        return temperament.of(self.card)
+    def temperament(self, who: dict | None = None) -> temperament.Temperament:
+        return temperament.of(self.card_of(who or self.character))
 
-    async def send_attitude(self):
-        """Every client in the chat gets `attitude`: after a check, and when messages were deleted."""
+    async def send_attitude(self, who: dict | None = None):
+        """Every client in the chat gets `attitude`: one character's after a check or attitude.set, every
+        character's (`who` None) when messages were deleted."""
         if self.settings.attitude:
-            await self.broadcast({"type": "attitude", "chat_id": self.chat_id, **self.attitude().to_dict()})
+            for c in [who] if who is not None else self.cast:
+                await self.broadcast({"type": "attitude", "chat_id": self.chat_id, **self.attitude(c).to_dict(),
+                                      "role": self.role_of(c), "name": self.name_of(c)})
 
-    async def set_attitude(self, score: int):
-        """`attitude.set`: kept with the newest message, so a rollback takes it back too."""
+    async def set_attitude(self, score: int, role: str = ""):
+        """`attitude.set`: kept with the newest message, so a rollback takes it back too. `role`: whose
+        (default: the main character's)."""
         if not self.settings.attitude:
             raise ProtocolError("feature_off", "Attitude is switched off on this server (PARLEY_ATTITUDE).")
+        who = self.by_role(role) if role else self.character
+        if who is None:
+            raise ProtocolError("bad_request", f"No character of this chat has the role '{role[:40]}'.")
         messages = self.store.list_messages(self.chat_id)
         if not messages:
             raise ProtocolError("bad_request", "There is no message in this chat yet.")
-        self._keep_attitude(messages[-1]["id"], {"score": att.clamp(score), "points": 0, "why": "", "set": True})
-        log(f"[attitude] chat {self.chat_id}: set to {att.clamp(score)}")
-        await self.send_attitude()
+        self._keep_attitude(messages[-1]["id"], {"score": att.clamp(score), "points": 0, "why": "", "set": True}, who)
+        log(f"[attitude] chat {self.chat_id}: {self.name_of(who)}'s set to {att.clamp(score)}")
+        await self.send_attitude(who)
 
-    def _keep_attitude(self, message_id: int, value: dict):
+    def _keep_attitude(self, message_id: int, value: dict, who: dict | None = None):
+        slot = self.attitude_slot(who)
         if self.current is not None and self.current.id == message_id:
-            self.current.attitude = value       # the reply is written again when it ends and when its speech does
+            self.current.attitudes[slot] = value    # the reply is written again when it ends and when its speech does
         message = self.store.get_message(message_id)
         if message is not None:
-            self.store.update_message(message_id, meta=dict(message["meta"] or {}, attitude=value))
+            self.store.update_message(message_id, meta=att.with_entry(message["meta"], slot, value))
 
     def _judge_after(self, cur: "Reply"):
         """Every chunk is out: start the attitude check beside the turn. It isn't
         urgent, so it leaves the GPU to the reply's voice first. Never awaited by the turn; a new turn
         stops it, and the next check makes up for it."""
-        if not self.settings.attitude or cur.kind not in att.KINDS or not cur.queued:
+        if not self.settings.attitude or cur.kind not in att.KINDS or not cur.queued or cur.who is None:
             return
         moments = att.unjudged([m for m in self.store.list_messages(self.chat_id) if m["id"] < cur.id],
-                               self.user_name)
+                               self.user_name, self.attitude_slot(cur.who))
         if not moments:
             return
         model = None
@@ -352,17 +540,21 @@ class ChatRuntime:
                 return
         self._cancel_judging()
         self.judging = asyncio.get_running_loop().create_task(
-            self._judge(self.turn_seq, cur.id, moments, model, self.deciding))
+            self._judge(self.turn_seq, cur.id, moments, model, self.deciding, cur.who))
         self.judging.add_done_callback(_quiet)
 
-    async def _judge(self, seq: int, message_id: int, moments: list[dict], model, first: asyncio.Task | None):
+    async def _judge(self, seq: int, message_id: int, moments: list[dict], model, first: asyncio.Task | None,
+                     who: dict | None = None):
+        """How `who` (the reply's speaker; default: the main character) takes the moments."""
+        who = who or self.character
+        name = self.name_of(who)
         if first is not None and not first.done():
             await asyncio.wait({first})         # one slot: an action comes before this
         t0 = time.monotonic()
         extra = {"dry_multiplier": 0} if self.settings.llm_dry_multiplier > 0 else {}
         try:
             answer = await self.llm.complete(
-                att.check_messages(self.card, self.char_name, self.user_name, moments), max_tokens=att.MAX_TOKENS,
+                att.check_messages(self.card_of(who), name, self.user_name, moments), max_tokens=att.MAX_TOKENS,
                 model=model, grammar=att.grammar(self.user_name), temperature=0, timeout=DECIDE_TIMEOUT, **extra)
         except LLMError as e:
             log(f"[attitude] chat {self.chat_id} #{message_id}: the check failed: {e}")
@@ -374,14 +566,14 @@ class ChatRuntime:
             if found is None:
                 log(f"[attitude] chat {self.chat_id} #{message_id}: no usable answer")
             return
-        points, why = att.swung(found[0], self.temperament().swing), att.reason(found[1], moments, self.char_name, self.user_name)
-        before = self.attitude().score
+        points, why = att.swung(found[0], self.temperament(who).swing), att.reason(found[1], moments, name, self.user_name)
+        before = self.attitude(who).score
         score = att.moved(before, points)
-        self._keep_attitude(message_id, {"score": score, "points": points, "why": why})
-        log(f"[attitude] chat {self.chat_id} #{message_id}: {points:+d}, {before} -> {score} "
+        self._keep_attitude(message_id, {"score": score, "points": points, "why": why}, who)
+        log(f"[attitude] chat {self.chat_id} #{message_id}: {name} {points:+d}, {before} -> {score} "
             f"({att.level(score)}, {time.monotonic() - t0:.2f} s)")
         if points:
-            await self.send_attitude()
+            await self.send_attitude(who)
 
     def _cancel_judging(self):
         if self.judging is not None and not self.judging.done():
@@ -391,7 +583,7 @@ class ChatRuntime:
     def inspect(self) -> dict:
         """What the next reply would be built from (the studio inspector)."""
         return {"prompt": self.build_prompt("react" if self.pending_events else "reply",
-                                            self.pending_events).to_dict(),
+                                            self.pending_events, who=self.last_speaker()).to_dict(),
                 "summary": self.summary(),
                 "profile": self.profile,
                 "scenario": self.scenario(),
@@ -401,6 +593,7 @@ class ChatRuntime:
                 "pending_events": [dict(e) for e in self.pending_events],
                 "pending_line": dict(self.forced) if self.forced else None,
                 "attitude": self.attitude().to_dict() if self.settings.attitude else None,
+                "attitudes": self.attitudes() if self.settings.attitude else None,
                 "state": self.state}
 
     def summary_job(self):
@@ -421,10 +614,14 @@ class ChatRuntime:
         async with self.lock:
             await self._cancel_turn()
             self._cancel_react_timer()
+            self._drop_follow("the user spoke")
             self._flush_events()            # held events happened before this message
             self.store.add_message(self.chat_id, "user", self.user_name, text, meta=meta)
-            if reply:
-                self._start_turn("reply")       # a line waiting for the turn goes after this reply
+            if reply:                           # a waiting line goes after this reply
+                who = self.named(text) if self.group else self.character
+                if who is None and grp.is_short(text):
+                    who = self.last_speaker()   # "And then?": carries on with whoever spoke last
+                self._start_turn("reply", who=who, pick=text if who is None else "")
             else:
                 await self.set_state("idle")
                 await self.refresh_actions()
@@ -436,6 +633,7 @@ class ChatRuntime:
         async with self.lock:
             cancelled = await self._cancel_turn()
             self._cancel_react_timer()
+            self._drop_follow("interrupt")
             self._flush_events()
             self._drop_forced("interrupt")
             await self.set_state("idle")
@@ -460,10 +658,11 @@ class ChatRuntime:
         """regenerate, rollback or continue, under the lock."""
         await self._cancel_turn()
         self._cancel_react_timer()
+        self._drop_follow(name)
         self._flush_events()
         messages = self.store.list_messages(self.chat_id)
         if name == "continue":
-            self._start_turn("continue")
+            self._start_turn("continue", who=self.last_speaker())
         elif name == "regenerate":
             if not messages:
                 raise ProtocolError("nothing_to_regenerate", "There is no reply to regenerate yet.")
@@ -471,14 +670,18 @@ class ChatRuntime:
             if last["role"] == "char" and last["meta"].get("kind") == "greeting" and len(messages) == 1:
                 raise ProtocolError("nothing_to_regenerate", "The greeting comes from the card; "
                                     "say something first.")
-            removed = []
+            removed, who = [], None
             if last["role"] == "char":
                 removed = [last["id"]]
+                who = self.by_name(last["sender"])      # the same character says it again
                 self._delete(removed)
+            if who is None:
+                said = next((m["text"] for m in reversed(messages) if m["role"] == "user"), "")
+                who = self.answerer(said)
             await self.broadcast({"type": "notice", "level": "info", "text": "Regenerating the last reply.",
                                   "command": "regenerate", "removed": removed})
             await self.send_attitude()
-            self._start_turn("reply")
+            self._start_turn("reply", who=who)
         else:  # rollback: the last user message and everything after it
             last_user = next((i for i in range(len(messages) - 1, -1, -1)
                               if messages[i]["role"] == "user"), None)
@@ -519,9 +722,12 @@ class ChatRuntime:
             self._schedule_react()
 
     async def event(self, route: str, text: str, key: str = "", priority: str = "normal",
-                    source: str = "", ttl=None, exact: bool = False):
+                    source: str = "", ttl=None, exact: bool = False, role: str = ""):
+        """`role`: for `say` and `react`, the binding role of the character who speaks or answers."""
         if route == "drop":
             return
+        if role and self.by_role(role) is None:
+            raise ProtocolError("bad_request", f"No character of this chat has the role '{role[:40]}'.")
         self.hub.summaries.poke()
         if route == "state":
             key = key or f"event.{source or 'client'}"
@@ -538,25 +744,29 @@ class ChatRuntime:
             return
         if route == "react":
             self.pending_events.append({"text": text, "key": key, "source": source, "priority": priority,
-                                        "at": time.time()})
+                                        "at": time.time(), "role": role})
             del self.pending_events[:-MAX_PENDING_EVENTS]       # fold: keep the newest
             self._schedule_react(urgent=priority == "urgent")
             return
         if route in FORCED_ROUTES:
-            await self.force(route, text, exact=exact, urgent=priority == "urgent", source=source)
+            await self.force(route, text, exact=exact, urgent=priority == "urgent", source=source,
+                             role=role if route == "say" else "")
             return
         raise ProtocolError("not_implemented", f"The '{route}' event route arrives in a later phase.")
 
     # ---- forced lines: the `say` and `narrate` routes ------------------------------------
 
-    async def force(self, route: str, text: str, exact: bool = False, urgent: bool = False, source: str = ""):
+    async def force(self, route: str, text: str, exact: bool = False, urgent: bool = False, source: str = "",
+                    role: str = ""):
         """A line the client asks for: the character says it (`say`) or the narrator narrates it
         (`narrate`), word for word with `exact`, else written by the LLM from a one-off instruction.
         Urgent: the turn in progress is cancelled and the line starts now. Otherwise it starts
-        now if the chat is free, or waits for the turn to end; one line waits at most, the newest."""
-        line = {"route": route, "text": text, "exact": bool(exact), "source": source}
+        now if the chat is free, or waits for the turn to end; one line waits at most, the newest.
+        `role`: who says a `say` line (default: the main character)."""
+        line = {"route": route, "text": text, "exact": bool(exact), "source": source, "role": role}
         self.hub.summaries.poke()
         async with self.lock:
+            self._drop_follow(f"a '{route}' line")
             if urgent:
                 await self._cancel_turn()
                 self._drop_forced(f"an urgent '{route}'")
@@ -579,9 +789,10 @@ class ChatRuntime:
     def _start_line(self, line: dict) -> asyncio.Task:
         """Start the turn for a forced line (under the lock, with no turn running)."""
         kind = FORCED_ROUTES[line["route"]]
+        who = (self.by_role(line["role"]) if line.get("role") else None) or self.character
         if line["exact"]:
-            return self._start_turn(kind, text=macros(line["text"], self.char_name, self.user_name).strip())
-        return self._start_turn(kind, line=line["text"])
+            return self._start_turn(kind, text=macros(line["text"], self.name_of(who), self.user_name).strip(), who=who)
+        return self._start_turn(kind, line=line["text"], who=who)
 
     def _start_forced(self):
         """The waiting line starts (under the lock, with no turn running)."""
@@ -646,6 +857,10 @@ class ChatRuntime:
     async def declare_actions(self, subscriber, actions: list):
         """`actions.declare`: replace this connection's actions (an empty list clears them).
         Every client in the chat gets `actions`."""
+        for a in actions:
+            if a.role and self.by_role(a.role) is None:
+                raise ProtocolError("bad_request", f"Action '{a.name}': no character of this chat has the role "
+                                                   f"'{a.role}'.")
         self.actions.pop(subscriber, None)
         if actions:
             self.actions[subscriber] = actions
@@ -699,10 +914,13 @@ class ChatRuntime:
         log(f"[action] chat {self.chat_id}: {name} (action.run)")
         await self.fire_action(action, None)
 
-    async def fire_action(self, action, message_id: int | None, at_chunk: int | None = None):
+    async def fire_action(self, action, message_id: int | None, at_chunk: int | None = None,
+                          who: dict | None = None):
         """An action fires: its flags, once and cooldown, its note in the history; then every
         client gets `action` (and `flags`, and `actions` if eligibility changed). `at_chunk`: the
-        chunk of reply `message_id` it goes with (actions.speech_chunk), or None: at once."""
+        chunk of reply `message_id` it goes with (actions.speech_chunk), or None: at once. Who does
+        it: the character of its `role`, else `who` (the reply's speaker), else the main one."""
+        who = (self.by_role(action.role) if action.role else None) or who or self.character
         now = time.time()
         flagged = bool(action.set_flags or action.clear_flags)
         if flagged:
@@ -712,11 +930,11 @@ class ChatRuntime:
             except StateError as e:
                 log(f"[action] chat {self.chat_id}: {action.name}: its flags were not applied: {e}")
         self.fired[action.name] = self.store.action_fired(self.chat_id, action.name, now)
-        note = macros(action.note, self.char_name, self.user_name).strip() if action.note else ""
+        note = macros(action.note, self.name_of(who), self.user_name).strip() if action.note else ""
         if note:
             self.store.add_message(self.chat_id, "event", "action", note, meta={"action": action.name})
         await self.broadcast({"type": "action", "name": action.name, "message_id": message_id, "args": {},
-                              "at_chunk": at_chunk})
+                              "at_chunk": at_chunk, "role": self.role_of(who)})
         if flagged:
             await self.broadcast({"type": "flags", "flags": self.flag_names()})
         await self.refresh_actions()
@@ -740,8 +958,9 @@ class ChatRuntime:
             return
         if not getattr(self.settings, "auto_actions", True):
             return                          # PARLEY_AUTO_ACTIONS off: only action.run fires actions
-        reply = display_text(self._reply_text(cur), [self.char_name])
-        eligible = self.eligible_actions()
+        reply = display_text(self._reply_text(cur), [cur.speaker])
+        role = self.role_of(cur.who)
+        eligible = [a for a in self.eligible_actions() if not a.role or a.role == role]   # this character's
         if not reply or not eligible:
             return
         model = None
@@ -752,13 +971,14 @@ class ChatRuntime:
         self._cancel_decision()
         chunks = [c.text for c in cur.queued]       # every chunk of the reply: its text is complete
         self.deciding = asyncio.get_running_loop().create_task(
-            self._decide(self.turn_seq, cur.id, self._answered(cur.id, events), reply, eligible, model, chunks))
+            self._decide(self.turn_seq, cur.id, self._answered(cur.id, events), reply, eligible, model, chunks,
+                         cur.who))
         self.deciding.add_done_callback(_quiet)
 
     async def _decide(self, seq: int, message_id: int, answered: list[str], reply: str, eligible: list, model,
-                      chunks: list[str] = ()):
+                      chunks: list[str] = (), who: dict | None = None):
         names = [a.name for a in eligible]
-        request = act.decision_messages(answered, reply, eligible, self.char_name, self.user_name)
+        request = act.decision_messages(answered, reply, eligible, self.name_of(who), self.user_name)
         extra = {"dry_multiplier": 0} if self.settings.llm_dry_multiplier > 0 else {}   # no penalty for naming one
         t0 = time.monotonic()
         try:
@@ -785,7 +1005,7 @@ class ChatRuntime:
         at_chunk = act.speech_chunk(action, list(chunks))
         log(f"[action] chat {self.chat_id} #{message_id}: {name}"
             f"{f' at chunk {at_chunk}' if at_chunk is not None else ''} ({took:.2f} s)")
-        await self.fire_action(action, message_id, at_chunk)
+        await self.fire_action(action, message_id, at_chunk, who)
 
     def _cancel_decision(self):
         if self.deciding is not None and not self.deciding.done():
@@ -814,25 +1034,31 @@ class ChatRuntime:
     def _voiced(self) -> bool:
         return self.hub.speaks and self.audio_listeners()
 
-    def voice_settings(self, kind: str) -> dict:
-        """Voice service /tts parameters for a turn: the character's voice, or for a narrator turn
-        PARLEY_NARRATOR_VOICE (else the default voice) in the character's language."""
+    def voice_settings(self, kind: str, who: dict | None = None) -> dict:
+        """Voice service /tts parameters for a turn: the speaking character's voice, or for a narrator
+        turn PARLEY_NARRATOR_VOICE (else the default voice) in the main character's language."""
         if kind != "narration":
-            return voice_params(self.card, self.settings.default_voice)
+            return voice_params(self.card_of(who or self.character), self.settings.default_voice)
         ext = (self.card.get("extensions") or {}).get("parley")
         language = ext.get("language") if isinstance(ext, dict) else None
         narrator = {"extensions": {"parley": {"voice": self.settings.narrator_voice, "language": language}}}
         return voice_params(narrator, self.settings.default_voice)
 
     def _start_turn(self, kind: str, events: list[dict] = (), text: str | None = None,
-                    line: str | None = None) -> asyncio.Task:
+                    line: str | None = None, who: dict | None = None, after: str = "", pick: str = "") -> asyncio.Task:
         """`text`: the words to speak as they are (the greeting, an exact `say` or `narrate`), with
-        no LLM. `line`: what a prompted `say` or narrator turn is about."""
+        no LLM. `line`: what a prompted `say` or narrator turn is about. `who`: the character who
+        speaks (default: the main one). `after`: for a follow-up, whose line it answers. `pick`: in a
+        group chat with `who` None, the line the model picks a character to answer (`_pick`)."""
         self.turn_seq += 1
         self._cancel_decision()
         self._cancel_judging()
+        self._drop_follow()                 # any other turn takes the chat first
         self.hub.summaries.poke()           # the LLM is needed: a summary in progress stops
-        self.turn = asyncio.get_running_loop().create_task(self._run_turn(kind, list(events), text, line))
+        if who is None and not (pick and self.group):
+            who = self.character
+        self.turn = asyncio.get_running_loop().create_task(
+            self._run_turn(kind, list(events), text, line, who, after, pick))
         return self.turn
 
     async def _cancel_turn(self) -> bool:
@@ -893,12 +1119,16 @@ class ChatRuntime:
         task = asyncio.get_running_loop().create_task(self.turn_model())
         task.add_done_callback(_quiet)
 
-    async def _run_turn(self, kind: str, events: list[dict], text: str | None = None, line: str | None = None):
+    async def _run_turn(self, kind: str, events: list[dict], text: str | None = None, line: str | None = None,
+                        who: dict | None = None, after: str = "", pick: str = ""):
         me = asyncio.current_task()
         t0 = time.monotonic()
         cur = None
+        follow = None
+        picking = who is None and bool(pick) and text is None
+        who = who or self.last_speaker()        # while picking: until the pick says otherwise
         narration = kind == "narration"
-        speaker = NARRATOR if narration else self.char_name
+        speaker = NARRATOR if narration else self.name_of(who)
         role = "narration" if narration else "char"
         try:
             if text is not None:                # the greeting or an exact line: no LLM, no wait for the model
@@ -912,36 +1142,67 @@ class ChatRuntime:
                     for e in events:            # they happened; keep them in history
                         self.store.add_message(self.chat_id, "event", e.get("source") or "", e["text"])
                     raise
-                prompt = self.build_prompt(kind, events, line, model=model)
+                if picking:
+                    said = self.store.list_messages(self.chat_id)[-1:] if kind == "reply" else []
+                    who = await self._pick(pick, model, who, said[0]["id"] if said and said[0]["role"] == "user" else None)
+                    speaker = self.name_of(who)
+                    await self.set_state("thinking", speaker)       # again, if the pick named another
+                prompt = self.build_prompt(kind, events, line, model=model, who=who, after=after)
                 for e in events:                # in history from now on, before the reply
                     self.store.add_message(self.chat_id, "event", e.get("source") or "", e["text"])
                 msg = self.store.add_message(self.chat_id, role, speaker, "", meta={"kind": kind})
             voiced = self._voiced()
             cur = self.current = Reply(msg["id"], kind, t0, SentenceChunker(speakers=[speaker]), voiced=voiced,
                                        timeline=Timeline(self.settings.playback_grace),
-                                       params=self.voice_settings(kind) if voiced else {}, speaker=speaker)
+                                       params=self.voice_settings(kind, who) if voiced else {}, speaker=speaker,
+                                       who=None if narration else who, labels=[speaker])
             if prompt is not None:
                 cur.model = self.last_model = model
             await self.broadcast({"type": "reply.start", "message_id": cur.id, "speaker": speaker,
-                                  "role": NARRATOR_ROLE if narration else self.role, "kind": kind})
+                                  "role": NARRATOR_ROLE if narration else self.role_of(who), "kind": kind})
             cur.sender = asyncio.get_running_loop().create_task(self._sender(cur))
             if prompt is None:
                 self._queue_chunks(cur, cur.chunker.feed(text) + cur.chunker.flush(), 0)
             else:
-                limit = NARRATION_SENTENCES if narration else self.max_sentences
-                stop = [f"\n{self.user_name}:"] + ([f"\n{self.char_name}:"] if narration else [])
-                stream = self.llm.stream(prompt.messages, max_tokens=self.settings.llm_max_tokens,
-                                         stop=stop, model=model)
-                async with contextlib.aclosing(stream) as deltas:
-                    async for delta in deltas:
-                        if not cur.chunker.raw:
-                            delta = delta.lstrip()      # chunk ranges then index the stored text
-                            if not delta:
-                                continue
-                        if self._queue_chunks(cur, cur.chunker.feed(delta), limit):
-                            break
+                limit = NARRATION_SENTENCES if narration else self.max_sentences_of(who)
+                # the user's name, and every character's but the speaker's, ends the reply where it starts a line
+                stop = [f"\n{self.user_name}:"] + [f"\n{self.name_of(c)}:" for c in self.cast
+                                                   if narration or not self.is_same(c, who)]
+                if not narration:
+                    cur.repeats = self.recent_lines(who)
+                    if self.group:          # a reply that opens with another's name is that one's line
+                        cur.others = label_re([self.name_of(c) for c in self.cast if not self.is_same(c, who)])
+                while True:
+                    stream = self.llm.stream(prompt.messages, max_tokens=self.settings.llm_max_tokens,
+                                             stop=stop, model=model)
+                    async with contextlib.aclosing(stream) as deltas:
+                        async for delta in deltas:
+                            if not cur.chunker.raw:
+                                delta = delta.lstrip()      # chunk ranges then index the stored text
+                                if not delta:
+                                    continue
+                            if self._queue_chunks(cur, cur.chunker.feed(delta), limit):
+                                break
+                        else:
+                            self._queue_chunks(cur, cur.chunker.flush(), limit)
+                    if cur.held:
+                        # All of it is one of the last lines, or the start of one: a reply loop. Nothing of
+                        # it went out. Write it again once, asking for new words; the events are stored by now.
+                        log(f"[turn] chat {self.chat_id} #{cur.id}: the reply repeats one of the last "
+                            f"{REPEAT_WINDOW} lines; writing it again")
+                        self._restart(cur, "repeat")
+                    elif cur.wrong:
+                        # It opened with another character's name: that one's line. Nothing went out. Write
+                        # it again once, asking for this character's own words; a name then is cut.
+                        log(f"[turn] chat {self.chat_id} #{cur.id}: {speaker}'s reply began as another "
+                            "character's line; writing it again")
+                        self._restart(cur, "speaker")
+                        cur.labels = [self.name_of(c) for c in self.cast]
+                        cur.chunker = SentenceChunker(speakers=cur.labels)
                     else:
-                        self._queue_chunks(cur, cur.chunker.flush(), limit)
+                        break
+                    prompt = self.build_prompt(kind, (), line, model=model, again=cur.again == "repeat", who=who,
+                                               after=after, own_words=cur.again == "speaker")
                 self._decide_after(cur, events)
             cur.queue.put_nowait(None)
             await cur.sender                    # every chunk is out (each once its audio was ready)
@@ -953,6 +1214,7 @@ class ChatRuntime:
                 self._write(cur, settle=True)
                 spoken = cur.meta["timing"].get("spoken")
                 log(f"[turn] chat {self.chat_id} #{cur.id}: speech ended {spoken:.2f} s after the start")
+            follow = self._follow_up_for(cur)
             await self.set_state("idle")
         except asyncio.CancelledError:
             if cur is not None:
@@ -995,18 +1257,71 @@ class ChatRuntime:
             self._schedule_forced()             # a line the client asked for goes before held events
         elif self.pending_events:
             self._schedule_react(held=True)
+        elif follow is not None:
+            self._schedule_follow(follow)       # nothing else waits: the character the reply named answers it
         self.hub.summaries.poke()
         await self.refresh_actions()
+
+    # ---- follow-ups: a second character answers the first --------------------------------
+
+    @staticmethod
+    def is_same(a: dict | None, b: dict | None) -> bool:
+        return a is not None and b is not None and a.get("id") == b.get("id")
+
+    def _follow_up_for(self, cur: Reply) -> dict | None:
+        """After a reply to the user or to events, in a group: the other character it names, if any,
+        answers it next ({who, after}). A follow-up is never followed up, so one per user line."""
+        if not self.group or cur.kind not in ("reply", "react") or cur.who is None:
+            return None
+        stored = self.store.get_message(cur.id)
+        heard = (stored or {}).get("heard_text")
+        text = display_text(heard if heard is not None else cur.text, [cur.speaker])
+        other = self.named(text, skip=cur.who)
+        return {"who": other, "after": cur.speaker} if other is not None else None
+
+    def hearing(self) -> bool:
+        """Whether a client's microphone is in the middle of an utterance (the user is talking)."""
+        return any(getattr(s, "hearing", None) and s.hearing() for s in self.subscribers)
+
+    def _schedule_follow(self, follow: dict):
+        self.follow = follow
+        self.follow_timer = asyncio.get_running_loop().create_task(self._follow_later())
+        self.follow_timer.add_done_callback(_quiet)
+
+    async def _follow_later(self):
+        async with self.lock:
+            follow, self.follow = self.follow, None
+            if follow is None or self.busy:
+                return
+            if self.hearing():
+                log(f"[turn] chat {self.chat_id}: {self.name_of(follow['who'])}'s follow-up was dropped "
+                    "(the user is talking)")
+                return
+            self._start_turn(FOLLOW_UP, who=follow["who"], after=follow["after"])
+
+    def _drop_follow(self, why: str = ""):
+        if self.follow is not None and why:
+            log(f"[turn] chat {self.chat_id}: {self.name_of(self.follow['who'])}'s follow-up was dropped ({why})")
+        self.follow = None
+        timer = self.follow_timer
+        if timer is not None and not timer.done() and timer is not asyncio.current_task():
+            timer.cancel()
+        self.follow_timer = None
 
     # ---- the speech pipeline -------------------------------------------------------------
 
     def _queue_chunks(self, cur: Reply, chunks: list[Chunk], limit: int) -> bool:
         """Accept chunks whose text is final: start voicing each at once, and queue it for the
-        sender. True once the sentence limit is reached (the rest is dropped)."""
+        sender. True once the sentence limit is reached (the rest is dropped). While the reply so
+        far is the start of one of `cur.repeats`, its chunks are held instead: the first one that
+        differs sends them all, and if none does, the reply is written again (`_run_turn`)."""
         loop = asyncio.get_running_loop()
         for c in chunks:
             if limit and len(cur.queued) >= limit:
                 break
+            if cur.others is not None and not cur.queued and self._begins_as_another(cur):
+                cur.wrong = True                # nothing of it is queued: `_run_turn` writes it again
+                return True
             if cur.first_text is None:
                 cur.first_text = time.monotonic()
             cur.queued.append(c)
@@ -1015,9 +1330,37 @@ class ChatRuntime:
                 task = loop.create_task(self._synth(cur, c))
                 task.add_done_callback(_quiet)
                 cur.tts.append(task)
-            cur.queue.put_nowait((c, task))
+            if cur.repeats:
+                cur.held.append((c, task))
+                words = line_words(" ".join(h[0].text for h in cur.held))
+                if words and any(r[:len(words)] == words for r in cur.repeats):
+                    continue
+                cur.repeats = []                # it says something new: no more checks
+                for item in cur.held:
+                    cur.queue.put_nowait(item)
+                cur.held = []
+            else:
+                cur.queue.put_nowait((c, task))
         cur.limited = bool(limit and len(cur.queued) >= limit)
         return cur.limited
+
+    @staticmethod
+    def _begins_as_another(cur: Reply) -> bool:
+        """Whether the reply opens, after an emotion tag if any, with another character's name label."""
+        raw = cur.chunker.raw.lstrip()
+        tag = TAG_RE.match(raw)
+        return cur.others.match(raw[tag.end():] if tag else raw) is not None
+
+    @staticmethod
+    def _restart(cur: Reply, why: str):
+        """Forget a reply none of whose chunks went out, to write it again without a check."""
+        for _chunk, task in cur.held:
+            if task is not None:
+                task.cancel()
+                cur.tts.remove(task)
+        cur.held, cur.repeats, cur.queued, cur.others, cur.wrong = [], [], [], None, False
+        cur.chunker = SentenceChunker(speakers=[cur.speaker])
+        cur.first_text, cur.limited, cur.again = None, False, why
 
     async def _synth(self, cur: Reply, chunk: Chunk):
         names = None
@@ -1120,7 +1463,7 @@ class ChatRuntime:
         """Store the reply with what has been heard so far; returns that heard text (raw)."""
         now = time.monotonic()
         heard_set = cur.timeline.heard(now)
-        speakers = [cur.speaker or self.char_name]
+        speakers = cur.labels or [cur.speaker or self.char_name]
         heard = strip_labels(heard_text(cur.text, cur.meta["chunks"], heard_set), speakers)
         meta = dict(cur.meta)
         meta["assumed"] = sorted(heard_set - cur.timeline.reported())
@@ -1128,8 +1471,8 @@ class ChatRuntime:
             meta["playback"] = cur.playback[-MAX_PLAYBACK_REPORTS:]
         if cur.interrupted:
             meta["interrupted"] = True
-        if cur.attitude:
-            meta["attitude"] = cur.attitude
+        for slot, value in cur.attitudes.items():
+            meta = att.with_entry(meta, slot, value)
         if settle:
             cur.settled = True
             if cur.voiced and cur.timeline.has_audio:
@@ -1173,6 +1516,10 @@ class ChatRuntime:
             cur.meta["cancelled"] = True
         if cur.limited:
             cur.meta["limited"] = True
+        if cur.again == "repeat":
+            cur.meta["repeat"] = True       # the first try repeated a line and was written again
+        elif cur.again == "speaker":
+            cur.meta["wrong_speaker"] = True    # the first try began as another character's line
         if error:
             cur.meta["error"] = error
         # With audio still to play, the heard text is settled when speech ends; else now.
@@ -1215,7 +1562,12 @@ class ChatRuntime:
             if not self.pending_events:
                 return
             events, self.pending_events = self.pending_events, []
-            self._start_turn("react", events)
+            roles = [e["role"] for e in events if e.get("role")]
+            who = self.by_role(roles[-1]) if roles else None
+            if who is None and not self.group:
+                who = self.character
+            self._start_turn("react", events, who=who,
+                             pick=" ".join(f"({e['text']})" for e in events) if who is None else "")
 
     def _cancel_react_timer(self):
         if self.react_timer is not None and not self.react_timer.done():
@@ -1231,6 +1583,7 @@ class ChatRuntime:
     async def close(self):
         self._cancel_react_timer()
         self._drop_forced("the chat closed")
+        self._drop_follow("the chat closed")
         if self.actions_timer is not None and not self.actions_timer.done():
             self.actions_timer.cancel()
         async with self.lock:
@@ -1288,10 +1641,15 @@ class Hub:
         """A character was edited: open chats build their next prompt from the new card, and its
         voice settings apply from the next chunk voiced (even mid-reply)."""
         for rt in self.runtimes.values():
-            if rt.character.get("id") == character.get("id"):
+            cid = character.get("id")
+            if rt.character.get("id") == cid:
                 rt.character = character
-                if rt.current is not None and rt.current.voiced:
-                    rt.current.params = rt.voice_settings(rt.current.kind)
+            rt.others = [character if c.get("id") == cid else c for c in rt.others]
+            cur = rt.current
+            if cur is not None and cur.voiced and (cur.who is None or cur.who.get("id") == cid):
+                if cur.who is not None:
+                    cur.who = character
+                cur.params = rt.voice_settings(cur.kind, cur.who)
 
     def scenario_deleted(self, scenario_id: int):
         """A scenario was deleted: its open chats go on without one (the store already says so)."""
@@ -1335,7 +1693,10 @@ class Hub:
         return clean, audio_id, duration
 
     async def end_character(self, character_id: int, reason: str):
-        """Close every open chat of a character that is about to be deleted."""
+        """Close every open chat of a character that is about to be deleted; chats it is only in go on
+        without it."""
+        for rt in self.runtimes.values():
+            rt.others = [c for c in rt.others if c.get("id") != character_id]
         for rt in [r for r in self.runtimes.values() if r.character.get("id") == character_id]:
             for sub in list(rt.subscribers):
                 await sub.session_closed(rt, reason)

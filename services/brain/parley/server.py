@@ -77,7 +77,7 @@ from .config import PROFILES, Settings, features, read_app, retired_in
 from .listen import MAX_FRAME, MAX_RATE, MIN_RATE, MODES, Ears, MicOptions, language_code, make_stt
 from .llm import Backends, HostedLLM, make_llm
 from .models import ModelError, ModelManager, hold_ttl
-from .prompt import macros
+from .prompt import join_names, macros
 from .scenarios import blank_scenario, brief, copy_scenario, edit_scenario, scenario_data, scenario_view
 from .seed import seed_if_empty, seed_scenarios
 from .speech import AudioStore, VoiceError, patch_parley_extension
@@ -1034,6 +1034,10 @@ class Connection:
         if self.hello is not None:
             log(f"[ws] {self.name} disconnected")
 
+    def hearing(self) -> bool:
+        """Whether this client's microphone hears the user talking (turns.ChatRuntime.hearing)."""
+        return self.ears is not None and self.ears.hearing()
+
     async def session_closed(self, rt, reason: str):
         """The server ended this connection's session (its character was deleted)."""
         if self.runtime is rt:
@@ -1084,15 +1088,16 @@ class Connection:
 
     async def _open(self, chat: dict, character: dict, new: bool):
         self.runtime = rt = self.p.hub.attach(chat, character, self)
-        bindings = [dict(b, name=character["name"] if b.get("character_id") == character["id"] else None)
-                    for b in chat["bindings"]]
+        names = {c["id"]: c["name"] for c in rt.cast}
+        bindings = [dict(b, name=names.get(b.get("character_id"))) for b in chat["bindings"]]
         scenario = rt.scenario()
         rt.prepare_model()                  # the character's own model, if it names one, starts loading now
         await self.send({"type": "session.started", "chat_id": chat["id"], "resumed": not new,
                          "character": {"id": character["id"], "name": character["name"]},
                          "bindings": bindings, "flags": rt.flag_names(), "actions": rt.action_states(),
                          "state": rt.state, "profile": rt.profile, "scenario": brief(scenario),
-                         "attitude": rt.attitude().to_dict() if self.p.settings.attitude else None})
+                         "attitude": rt.attitude().to_dict() if self.p.settings.attitude else None,
+                         "attitudes": rt.attitudes() if self.p.settings.attitude else None})
         await self.send(self.p.history(chat))
         log(f"[session] {self.name} {'started' if new else 'resumed'} chat {chat['id']} with '{character['name']}'"
             + (f" in '{scenario['name']}'" if scenario else ""))
@@ -1104,7 +1109,12 @@ class Connection:
         """A new chat; with a scenario, it starts with the scenario's flags and reply profile."""
         if not bindings:
             bindings = [{"role": "main", "character_id": character["id"], "target": ""}]
-        title = f"{character['name']}, {time.strftime('%Y-%m-%d %H:%M')}"
+        names = [character["name"]]
+        for b in bindings:                  # a group chat's title names everyone in it
+            other = self.p.store.get_character(b["character_id"]) if b.get("character_id") != character["id"] else None
+            if other is not None and other["name"] not in names:
+                names.append(other["name"])
+        title = f"{join_names(names)}, {time.strftime('%Y-%m-%d %H:%M')}"
         store = self.p.store
         chat = store.create_chat(character["id"], bindings, title=title,
                                  scenario_id=scenario["id"] if scenario else None,
@@ -1140,11 +1150,10 @@ class Connection:
             for b in bindings:
                 if b["character_id"] is None:
                     b["character_id"] = character["id"]
+                elif store.get_character(b["character_id"]) is None:
+                    raise ProtocolError("not_found", f"There is no character {b['character_id']}.")
             await self._leave()
             await self._new_chat(character, bindings, scenario)
-            if len(bindings) > 1:
-                await self.send({"type": "notice", "level": "warning",
-                                 "text": "P1 voices one character per chat; the other bindings are only recorded."})
             return
         chat = store.get_chat(_int(ref, "chat_id"))
         if chat is None:
@@ -1197,7 +1206,8 @@ class Connection:
         if not isinstance(exact, bool):
             raise ProtocolError("bad_request", "'exact' must be true or false.")
         await self.runtime.event(route, _text(msg, "text", 2000), key=_text(msg, "key", 100),
-                                 priority=priority, source=_text(msg, "source", 80), ttl=ttl, exact=exact)
+                                 priority=priority, source=_text(msg, "source", 80), ttl=ttl, exact=exact,
+                                 role=_text(msg, "role", 40))
 
     async def on_context_set(self, msg):
         self.runtime.contexts.set(msg.get("key"), msg.get("text", ""), when=msg.get("when") or "",
@@ -1235,7 +1245,7 @@ class Connection:
         score = msg.get("score")
         if isinstance(score, bool) or not isinstance(score, (int, float)) or not -100 <= score <= 100:
             raise ProtocolError("bad_request", "'score' is a number from -100 to 100.")
-        await self.runtime.set_attitude(score)
+        await self.runtime.set_attitude(score, role=_text(msg, "role", 40))
 
     async def on_mic(self, msg):
         """Superseded by mic.start's `mode`: checked, otherwise ignored."""

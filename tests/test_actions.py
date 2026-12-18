@@ -223,7 +223,7 @@ class Actions(Runtime):
         reply = self.store.list_messages(self.chat["id"])[-1]
         self.assertEqual(len(reply["meta"]["chunks"]), 3)
         self.assertEqual(self.client.frames("action"), [{"type": "action", "name": "nod", "message_id": reply["id"],
-                                                         "args": {}, "at_chunk": 2}])
+                                                         "args": {}, "at_chunk": 2, "role": "main"}])
 
     async def test_declaring_answers_actions_and_a_second_declare_replaces_the_first(self):
         await self.declare(SIT, WAVE)
@@ -266,7 +266,7 @@ class Actions(Runtime):
         await self.declare(WAVE)
         await self.rt.run_action("wave")
         self.assertEqual(self.client.frames("action")[-1], {"type": "action", "name": "wave", "message_id": None,
-                                                            "args": {}, "at_chunk": None})
+                                                            "args": {}, "at_chunk": None, "role": "main"})
         self.assertFalse(self.client.frames("actions")[-1]["actions"][0]["available"])
         # the client leaves and comes back to the same chat: still used up
         await self.hub.detach(self.rt, self.client)
@@ -292,7 +292,7 @@ class Actions(Runtime):
         action = self.client.frames("action")
         # at_chunk 0: the first chunk echoes "sit down", the words of the action's name and note
         self.assertEqual(action, [{"type": "action", "name": "sit_down", "message_id": reply["id"], "args": {},
-                                   "at_chunk": 0}])
+                                   "at_chunk": 0, "role": "main"}])
         self.assertEqual(self.client.frames("flags")[-1]["flags"], ["pose.sitting"])
         self.assertEqual(self.client.frames("actions")[-1]["actions"],
                          [{"name": "sit_down", "available": False}, {"name": "wave", "available": True}])

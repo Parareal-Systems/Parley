@@ -30,8 +30,8 @@ Speech API (the first two are the plain interface most TTS clients call):
     POST /vc?voice=..[&vc=..]   body: an audio file      -> audio/wav, re-voiced as `voice`
 
 Voices = the model's built-in speakers, plus
-    "clone: <file>.wav"  any .wav in the "voices" folder next to this script
-                         (a 6-30 second clean sample is plenty), or in "samples"
+    "clone: <file>.wav"  any .wav in the "voices" folder next to this script (or VOICES_DIR;
+                         a 6-30 second clean sample is plenty), or in "samples"
     "trained: <name>"    an XTTS model fine-tuned in the Voice Studio (by the trainer)
 and, with BREEZE=on (compose: PARLEY_BREEZE; breeze.py),
     "breeze: <name>"     Breeze 2 speaking like the clip <name>.wav. 503 while its model is
@@ -49,6 +49,13 @@ speech is refused (503; cached lines and hosted voices still work):
     GET  /api/gpu          -> {"held", "by", "reason"}
     GET  /api/studio/gpu   -> what a training would find (anyone may ask): {"gpu": {"total_gb",
                            "free_gb", "speech_gb"} or null, "trainer", "hold"}
+
+Trained voices for another Parley to copy (share.py; 404 unless SHARE_KEY is set, 403 without it in X-Share-Key).
+A voice service with FOLLOW_URL and the same key copies them every minute:
+    GET  /api/studio/shared                -> {"voices": [{"name", "saved", "files": {<file>: <bytes>},
+                                              "recording"?: {"bytes", "changed"}}]}
+    GET  /api/studio/shared/<name>/<file>  -> a file of voices/<name>/model/
+    GET  /api/studio/shared/<name>.wav     -> the voice's recording, voices/<name>.wav
 
 Voice Studio (web page: read a script line by line, compile, train, try it out):
     http://localhost:<port>/             on this machine
@@ -74,10 +81,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 HERE = Path(__file__).resolve().parent
-VOICES_DIR = HERE / "voices"
+# The containers mount the voice folder's parts here. Outside a container (docs/MAC.md) the environment says where.
+VOICES_DIR = Path(os.environ.get("VOICES_DIR") or HERE / "voices")
 SAMPLES_DIR = HERE / "samples"      # recordings that come with the service; one of yours with the same name wins
-CACHE_DIR = HERE / "cache"
-CERT_DIR = HERE / "certs"
+CACHE_DIR = Path(os.environ.get("CACHE_DIR") or HERE / "cache")
+CERT_DIR = Path(os.environ.get("CERTS_DIR") or HERE / "certs")
 INDEX_HTML = HERE / "web" / "index.html"
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -90,6 +98,9 @@ parser.add_argument("--vc", default="openvoice", help="voice conversion model: o
 parser.add_argument("--preload", default="", help="comma-separated models to load at startup besides --model")
 parser.add_argument("--max-loaded", type=int, help="how many models to keep in memory at once (default: what QUALITY gives, machine.py)")
 parser.add_argument("--cpu", action="store_true", help="force CPU even if CUDA is available")
+parser.add_argument("--device", choices=("auto", "cuda", "mps", "cpu"), default=os.environ.get("DEVICE") or "auto",
+                    help="where the speech models run: auto (CUDA when there is a card, else the CPU), or mps for an "
+                         "Apple silicon Mac's GPU (env DEVICE)")
 args = parser.parse_args()
 
 for folder in (VOICES_DIR, CACHE_DIR):
@@ -105,12 +116,20 @@ import audio  # noqa: E402
 import breeze  # noqa: E402
 import engines as engines_module  # noqa: E402
 import machine  # noqa: E402
+import share  # noqa: E402
 import spoken  # noqa: E402
 from engines import Busy, Engines  # noqa: E402
 from hosted import Hosted, ProviderError  # noqa: E402
 from studio import Studio, StudioError  # noqa: E402
 
-device = "cpu" if (args.cpu or not torch.cuda.is_available()) else "cuda"
+if args.cpu or args.device == "cpu":
+    device = "cpu"
+elif args.device == "mps":
+    if not torch.backends.mps.is_available():
+        sys.exit("--device mps: this machine has no Apple GPU that PyTorch can use")
+    device = "mps"
+else:
+    device = "cuda" if torch.cuda.is_available() else "cpu"
 
 # How many speech models this machine keeps, and where (QUALITY, compose: PARLEY_QUALITY)
 try:
@@ -138,6 +157,24 @@ engines = Engines(
     samples_dir=SAMPLES_DIR,
 )
 studio = Studio(VOICES_DIR, engines, engines_module.LANGUAGES)
+
+# Trained voices shared with another Parley (share.py): SHARE_KEY lets one with the same key copy ours
+# (compose: PARLEY_VOICE_SHARE_KEY), FOLLOW_URL copies those of the voice service there (PARLEY_VOICE_FOLLOW).
+SHARE_KEY = os.environ.get("SHARE_KEY", "").strip()
+FOLLOW_URL = os.environ.get("FOLLOW_URL", "").strip()
+follower = share.Follower(FOLLOW_URL, SHARE_KEY, VOICES_DIR, studio.install_model) if FOLLOW_URL and SHARE_KEY else None
+if FOLLOW_URL and not SHARE_KEY:
+    print("FOLLOW_URL is set without SHARE_KEY: no voices are copied (both machines need the same key).")
+
+
+def follow_forever():
+    while True:
+        try:
+            follower.step()
+        except Exception as e:  # noqa: BLE001  (a look must never stop the service)
+            print(f"[follow] {type(e).__name__}")
+        time.sleep(share.EVERY)
+
 
 # How long content is kept (KEEP_HOURS, compose: PARLEY_KEEP_HOURS; 0 = keep everything): cached
 # lines, and the Voice Studio's training material (not its outputs).
@@ -393,7 +430,43 @@ class Handler(BaseHTTPRequestHandler):
                     hosted_voices=engines.hosted.enabled,       # PARLEY_HOSTED_VOICES
                     keep_hours=KEEP_SECONDS / 3600,             # PARLEY_KEEP_HOURS (0 = always)
                     trainer=studio.trainer(), gpu_hold=gpu_hold.state(), quality=quality)
+        if follower:
+            info["follow"] = follower.state()      # FOLLOW_URL: where trained voices are copied from
         self._json(info)
+
+    def _shared(self):
+        allowed = share.allowed(SHARE_KEY, self.headers.get(share.HEADER))
+        if allowed is None:
+            raise HttpError(404, "not found")           # sharing is off: nothing to tell
+        if not allowed:
+            raise HttpError(403, f"Wrong or missing {share.HEADER}")
+
+    def shared_list(self):
+        self._shared()
+        self._json(share.listing(VOICES_DIR))
+
+    def shared_file(self, name, file):
+        self._shared()
+        self._send_shared(share.file_path(VOICES_DIR, name, file))
+
+    def shared_recording(self, name):
+        self._shared()
+        self._send_shared(share.recording_path(VOICES_DIR, name))
+
+    def _send_shared(self, path):
+        if path is None:
+            raise HttpError(404, "No such file")
+        with open(path, "rb") as f:     # up to 2 GB: sent as it is read
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                while chunk := f.read(1 << 20):
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, ssl.SSLError, TimeoutError):
+                pass
 
     def gpu_state(self):
         self._json(gpu_hold.state())
@@ -497,6 +570,9 @@ ROUTES = [
     ("GET", r"/api/voices", Handler.api_voices),
     ("GET", r"/api/qr\.svg", Handler.api_qr),
     ("GET", r"/api/studio/gpu", Handler.studio_gpu),
+    ("GET", r"/api/studio/shared", Handler.shared_list),
+    ("GET", r"/api/studio/shared/([^/]+)/([^/]+)", Handler.shared_file),
+    ("GET", r"/api/studio/shared/([^/]+)\.wav", Handler.shared_recording),
     ("GET", r"/api/studio/voices", Handler.studio_list),
     ("POST", r"/api/studio/voices", Handler.studio_create),
     ("GET", V, Handler.studio_get),
@@ -657,6 +733,9 @@ if __name__ == "__main__":
     start_https()
     if KEEP_SECONDS:
         threading.Thread(target=sweep_forever, daemon=True).start()
+    if follower:
+        threading.Thread(target=follow_forever, daemon=True).start()
+        print(f"Copying trained voices from {follower.source} every {share.EVERY} s (FOLLOW_URL)")
     print("Keeping cached lines and Voice Studio training material for "
           + (f"{KEEP_SECONDS / 3600:g} h" if KEEP_SECONDS else "ever (KEEP_HOURS=0)"))
     # An import's progress lives in memory, and a restart loads the speech models: a changed setting waits
