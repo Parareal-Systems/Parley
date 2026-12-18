@@ -52,8 +52,10 @@ speech is refused (503; cached lines and hosted voices still work):
 
 Trained voices for another Parley to copy (share.py; 404 unless SHARE_KEY is set, 403 without it in X-Share-Key).
 A voice service with FOLLOW_URL and the same key copies them every minute:
-    GET  /api/studio/shared                -> {"voices": [{"name", "saved", "files": {<file>: <bytes>}}]}
+    GET  /api/studio/shared                -> {"voices": [{"name", "saved", "files": {<file>: <bytes>},
+                                              "recording"?: {"bytes", "changed"}}]}
     GET  /api/studio/shared/<name>/<file>  -> a file of voices/<name>/model/
+    GET  /api/studio/shared/<name>.wav     -> the voice's recording, voices/<name>.wav
 
 Voice Studio (web page: read a script line by line, compile, train, try it out):
     http://localhost:<port>/             on this machine
@@ -445,7 +447,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def shared_file(self, name, file):
         self._shared()
-        path = share.file_path(VOICES_DIR, name, file)
+        self._send_shared(share.file_path(VOICES_DIR, name, file))
+
+    def shared_recording(self, name):
+        self._shared()
+        self._send_shared(share.recording_path(VOICES_DIR, name))
+
+    def _send_shared(self, path):
         if path is None:
             raise HttpError(404, "No such file")
         with open(path, "rb") as f:     # up to 2 GB: sent as it is read
@@ -564,6 +572,7 @@ ROUTES = [
     ("GET", r"/api/studio/gpu", Handler.studio_gpu),
     ("GET", r"/api/studio/shared", Handler.shared_list),
     ("GET", r"/api/studio/shared/([^/]+)/([^/]+)", Handler.shared_file),
+    ("GET", r"/api/studio/shared/([^/]+)\.wav", Handler.shared_recording),
     ("GET", r"/api/studio/voices", Handler.studio_list),
     ("POST", r"/api/studio/voices", Handler.studio_create),
     ("GET", V, Handler.studio_get),

@@ -1,18 +1,23 @@
 """Trained voices copied from another Parley (README, Voice training; docs/MAC.md). Standard library only.
 
 The machine that trains lets others copy its saved voices: with SHARE_KEY set, its voice service answers
-    GET /api/studio/shared                  -> {"voices": [{"name", "saved", "files": {<file>: <bytes>}}]}
+    GET /api/studio/shared                  -> {"voices": [{"name", "saved", "files": {<file>: <bytes>},
+                                                "recording"?: {"bytes", "changed"}}]}
     GET /api/studio/shared/<name>/<file>    -> one file of voices/<name>/model/
+    GET /api/studio/shared/<name>.wav       -> the voice's recording, voices/<name>.wav
 to requests that carry the key in the X-Share-Key header (403 without it, 404 while SHARE_KEY is empty).
 Another voice service with FOLLOW_URL (the first one's address) and the same key looks every minute
 (Follower) and copies every voice saved there since, new or saved again, the way Studio.save_trial puts a
-training result in place. It never deletes anything, so a voice deleted at the source stays here.
+training result in place. Then the recording the voice was trained from (Studio.compile writes it), which
+clone: and breeze: speak from, when it has changed there. It never deletes anything, so a voice deleted
+at the source stays here, and it never replaces a recording of this machine's own.
 """
 from __future__ import annotations
 
 import errno
 import hmac
 import json
+import os
 import re
 import shutil
 import time
@@ -28,6 +33,7 @@ FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a model file; hidden o
 LARGEST = 16 * 2**30                                    # bytes; no model file comes near it
 MARK = ".shared.json"                                   # in a copied model/: the source's entry for it
 INCOMING = ".model.incoming"                            # a copy in progress, in voices/<name>/
+RECORDING = ".recording.json"                           # in voices/<name>/ here: the source's entry for <name>.wav
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,14 +69,20 @@ def _entry(model):
 
 
 def listing(voices_dir):
-    """Every saved voice (voices/<name>/model/model.pth), with its files' sizes."""
+    """Every saved voice (voices/<name>/model/model.pth), with its files' sizes, and its recording's."""
     voices = []
     for d in sorted(Path(voices_dir).iterdir()):
         if NAME.fullmatch(d.name) and (d / "model" / "model.pth").is_file():
             try:
-                voices.append({"name": d.name, **_entry(d / "model")})
+                entry = {"name": d.name, **_entry(d / "model")}
             except OSError:         # saved again this very moment: the next look gets it
+                continue
+            try:
+                st = (d.parent / f"{d.name}.wav").stat()
+                entry["recording"] = {"bytes": st.st_size, "changed": st.st_mtime_ns}
+            except OSError:         # none (or compiled again this moment)
                 pass
+            voices.append(entry)
     return {"voices": voices}
 
 
@@ -79,6 +91,14 @@ def file_path(voices_dir, name, file):
     if not (NAME.fullmatch(name or "") and FILE.fullmatch(file or "")):
         return None
     path = Path(voices_dir) / name / "model" / file
+    return path if path.is_file() else None
+
+
+def recording_path(voices_dir, name):
+    """The recording of a voice listing() gives, or None."""
+    if not NAME.fullmatch(name or "") or not (Path(voices_dir) / name / "model" / "model.pth").is_file():
+        return None
+    path = Path(voices_dir) / f"{name}.wav"
     return path if path.is_file() else None
 
 
@@ -104,6 +124,8 @@ class Follower:
         self._said = {}                 # what was last said about each voice, so a lasting failure is said once
         for left in self.voices_dir.glob(f"*/{INCOMING}"):      # copies a restart broke off
             shutil.rmtree(left, ignore_errors=True)
+        for left in self.voices_dir.glob(".*.wav.incoming"):
+            left.unlink(missing_ok=True)
 
     def state(self):
         return {"from": self.source, "checked": self.checked, "copied": self.copied, "error": self.error}
@@ -140,22 +162,24 @@ class Follower:
                     and all(isinstance(f, str) and FILE.fullmatch(f) and isinstance(n, int) and 0 <= n <= LARGEST
                             for f, n in files.items())):
                 continue
+            recording = entry.get("recording")
             entry = {"saved": str(entry.get("saved") or ""), "files": files}
-            if self._have(name, entry):
-                continue
-            started = time.monotonic()
-            try:
-                self._copy(name, entry)
-            except Exception as e:  # noqa: BLE001  (tried again at the next look)
-                if isinstance(e, urllib.error.HTTPError):
-                    e.close()
-                self._say(name, f"'{name}' from {self.source} not copied: {_why(e)}")
-                continue
-            self.copied += 1
-            copied.append(name)
-            self._said.pop(name, None)
-            self.log(f"[follow] copied '{name}' from {self.source} ({sum(files.values()) / 2**30:.1f} GB, "
-                     f"{time.monotonic() - started:.0f} s): trained: {name}")
+            if not self._have(name, entry):
+                started = time.monotonic()
+                try:
+                    self._copy(name, entry)
+                except Exception as e:  # noqa: BLE001  (tried again at the next look)
+                    if isinstance(e, urllib.error.HTTPError):
+                        e.close()
+                    self._say(name, f"'{name}' from {self.source} not copied: {_why(e)}")
+                    continue
+                self.copied += 1
+                copied.append(name)
+                self._said.pop(name, None)
+                self.log(f"[follow] copied '{name}' from {self.source} ({sum(files.values()) / 2**30:.1f} GB, "
+                         f"{time.monotonic() - started:.0f} s): trained: {name}")
+            if self._recording(name, recording) and name not in copied:
+                copied.append(name)
         return copied
 
     def _have(self, name, entry):
@@ -176,7 +200,7 @@ class Follower:
         folder.mkdir(parents=True)
         try:
             for file in sorted(entry["files"], key=lambda f: f == "voice.json"):    # voice.json last
-                self._fetch(name, file, entry["files"][file], folder / file)
+                self._fetch(f"/api/studio/shared/{quote(name)}/{quote(file)}", file, entry["files"][file], folder / file)
             if str(_read_json(folder / "voice.json").get("saved") or "") != entry["saved"]:
                 raise ValueError("it was saved again while it came; the next look takes the new one")
             (folder / MARK).write_text(json.dumps(entry), encoding="utf-8")
@@ -184,8 +208,50 @@ class Follower:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def _fetch(self, name, file, size, target):
-        with self._open(f"/api/studio/shared/{quote(name)}/{quote(file)}") as response, open(target, "wb") as out:
+    def _recording(self, name, listed):
+        """Copies voices/<name>.wav, the recording clone: and breeze: speak from, when the source's has
+        changed since this follower copied it. One this machine made itself is left as it is. True if copied."""
+        if not (isinstance(listed, dict) and isinstance(listed.get("bytes"), int) and 0 < listed["bytes"] <= LARGEST
+                and isinstance(listed.get("changed"), int)):
+            return False                # none there, or a source from before recordings were shared
+        listed = {"bytes": listed["bytes"], "changed": listed["changed"]}
+        here = self.voices_dir / f"{name}.wav"
+        mark = self.voices_dir / name / RECORDING
+        noted = _read_json(mark)
+        try:
+            size = here.stat().st_size
+        except FileNotFoundError:
+            size = None
+        except OSError:
+            return False
+        if size is not None:
+            if noted == listed:
+                return False
+            if not noted and size == listed["bytes"]:      # copied some other way (rsync, by hand)
+                mark.write_text(json.dumps(listed), encoding="utf-8")
+                return False
+            if noted.get("bytes") != size:                 # not the copy this follower made
+                self._say(f"{name}.wav", f"{name}.wav here isn't the one from {self.source}, so it stays as it is")
+                return False
+        incoming = self.voices_dir / f".{name}.wav.incoming"
+        try:
+            self._fetch(f"/api/studio/shared/{quote(name)}.wav", f"{name}.wav", listed["bytes"], incoming)
+            os.replace(incoming, here)
+        except Exception as e:  # noqa: BLE001  (tried again at the next look)
+            if isinstance(e, urllib.error.HTTPError):
+                e.close()
+            self._say(f"{name}.wav", f"{name}.wav from {self.source} not copied: {_why(e)}")
+            return False
+        finally:
+            incoming.unlink(missing_ok=True)
+        mark.write_text(json.dumps(listed), encoding="utf-8")
+        self._said.pop(f"{name}.wav", None)
+        self.log(f"[follow] copied {name}.wav from {self.source} ({listed['bytes'] / 2**20:.1f} MB): "
+                 f"clone: {name}.wav, breeze: {name}")
+        return True
+
+    def _fetch(self, path, file, size, target):
+        with self._open(path) as response, open(target, "wb") as out:
             if response.headers.get("Content-Length") not in (None, str(size)):
                 raise ValueError(f"{file} isn't the size the list said (saved again?)")
             got = 0

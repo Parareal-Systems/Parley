@@ -334,12 +334,13 @@ Train on a machine with an NVIDIA GPU, and let the Mac copy what you save there 
    sudo shutdown -r now
    ```
 
-4. After a change to `voice-env.sh` alone, `sudo launchctl kickstart -k system/com.parley.voice`. The log says `Copying trained voices from …`, and then `[follow] copied '<name>'` for each voice saved there (about 1.8 GB each). `curl -s 127.0.0.1:8765/api/info` shows `follow` with the time of the last look and any error.
+4. After a change to `voice-env.sh` alone, `sudo launchctl kickstart -k system/com.parley.voice`. The log says `Copying trained voices from …`, and then `[follow] copied '<name>'` for each voice saved there (about 1.8 GB each) and `[follow] copied <name>.wav` for its recording, which `clone:` and `breeze:` speak from. `curl -s 127.0.0.1:8765/api/info` shows `follow` with the time of the last look and any error.
 
-Voices copied before, by hand or with rsync, are recognised by their files and not fetched again. A voice deleted on the machine that trains stays on the Mac. To copy them once by hand instead, from the machine that trains (only the saved models, no recordings):
+Voices and recordings copied before, by hand or with rsync, are recognised by their sizes and not fetched again. A voice deleted on the machine that trains stays on the Mac, and so does a recording the Mac made itself under the same name. To copy them once by hand instead, from the machine that trains (the saved models and their recordings):
 
 ```sh
 rsync -a -m --include='/*/' --include='/*/model/***' --exclude='*' <its voice folder>/voices/ you@mac:parley/voice/voices/
+cd <its voice folder>/voices && for d in */model; do n=${d%/model}; [ -f "$n.wav" ] && rsync -a "$n.wav" you@mac:parley/voice/voices/; done
 ```
 
 ## From other devices
@@ -452,7 +453,7 @@ mkdir -p audiocpp ~/.local/lib/audiocpp && tar -xzf audiocpp.tgz -C audiocpp
 cp -a audiocpp/libs/. audiocpp/LICENSE ~/.local/lib/audiocpp/
 ```
 
-Then add `export AUDIOCPP_LIB=$HOME/.local/lib/audiocpp/libaudiocpp.dylib` to `voice-env.sh`, and turn on **Breeze voices** on the Settings page, on the Mac itself (or set `BREEZE=on` in `voice-env.sh` and restart the voice service). It downloads its weights (5 GB) the first time, or copy `voice/models/breeze/` from another Parley machine. Breeze copies the clips in `voice/voices/`: voices copied from a machine that trains bring only their model, so they get no `breeze:` voice.
+Then add `export AUDIOCPP_LIB=$HOME/.local/lib/audiocpp/libaudiocpp.dylib` to `voice-env.sh`, and turn on **Breeze voices** on the Settings page, on the Mac itself (or set `BREEZE=on` in `voice-env.sh` and restart the voice service). It downloads its weights (5 GB) the first time, or copy `voice/models/breeze/` from another Parley machine. Breeze copies the clips in `voice/voices/`, and voices copied from a machine that trains bring theirs (Trained voices, above).
 
 - **Its references** are written down by Whisper on the CPU. With under 8 GB available it picks `openai/whisper-small`; `STUDIO_ASR_MODEL=openai/whisper-large-v3-turbo` takes the better one, if it is in the Hugging Face cache (it takes about 4 GB for a moment).
 - **Its check before starting** asks for 4.7 GB of free memory, which on a Mac is what macOS can give without swapping (`vm_stat`). It says nothing about Metal's own limit.
