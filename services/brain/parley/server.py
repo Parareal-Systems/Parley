@@ -44,7 +44,8 @@ Speech input (P2) arrives on the WebSocket: mic.start, binary PCM frames, mic.st
 
 Requests a hostile web page could make are refused, as in the voice service: the API only answers on
 IP addresses, localhost and PARLEY_ALLOWED_HOSTS (no DNS rebinding), and a request that
-carries an Origin from another site is refused for writes and for the WebSocket. Plain
+carries an Origin from another site is refused for writes and for the WebSocket, unless
+PARLEY_ALLOWED_ORIGINS names that site. Plain
 clients such as native apps send no Origin and are not affected. PARLEY_TOKEN adds a
 bearer token (Authorization header or ?token=) for /api, /ws, /audio and /voice.
 """
@@ -168,6 +169,7 @@ class Parley:
         self.sockets: set[web.WebSocketResponse] = set()
         self.http: aiohttp.ClientSession | None = None
         self.allowed_hosts = {h.strip().lower() for h in settings.allowed_hosts.split(",") if h.strip()}
+        self.allowed_origins = frozenset(settings.origin_list())
         self.settings_hosts = {h.strip().lower() for h in settings.settings_hosts.split(",") if h.strip()}
         self.restart = None         # serve() sets it: start the brain again, to read its settings afresh
 
@@ -409,6 +411,36 @@ class Parley:
 
 # ---- middleware ----------------------------------------------------------------------
 
+# What a page on an allowed site may ask for (PARLEY_ALLOWED_ORIGINS), as its browser wants to hear it.
+SITE_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE"
+SITE_HEADERS = "Authorization, Content-Type, Range"
+
+
+def allowed_site(request) -> str | None:
+    """The Origin of a request that a page on an allowed site makes, else None."""
+    origin = request.headers.get("Origin", "")
+    return origin if origin.lower() in request.app[PARLEY].allowed_origins else None
+
+
+def closed_to_sites(path: str) -> bool:
+    """What stays shut to other sites, also allowed ones: the settings (keys, and where they are sent),
+    lending out the GPU, and the Voice Studio's API, which holds recordings of people."""
+    if path.startswith("/voice/"):      # read it as voice_proxy does, or /voice/x/../api would get by
+        return posixpath.normpath("/" + path[len("/voice/"):]).strip("/").split("/")[0] == "api"
+    return path.startswith(("/api/settings", "/api/gpu/"))
+
+
+async def tell_browser(request, response):
+    """Lets a page on an allowed site read the answer, errors too. A signal, because streamed answers have
+    sent their headers before guard() sees them."""
+    if not request.app[PARLEY].allowed_origins:
+        return
+    response.headers["Vary"] = "Origin"
+    origin = allowed_site(request)
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+
+
 @web.middleware
 async def guard(request: web.Request, handler):
     p: Parley = request.app[PARLEY]
@@ -421,8 +453,16 @@ async def guard(request: web.Request, handler):
         return json_error(403, f"'{host}' is not an address this server knows itself by. Use its IP "
                                f"address, or start it with PARLEY_ALLOWED_HOSTS={host}")
     origin = request.headers.get("Origin")
-    if origin and (request.method not in ("GET", "HEAD") or path == "/ws"):
-        if urlsplit(origin).netloc.lower() != request.host.lower():
+    if origin and urlsplit(origin).netloc.lower() != request.host.lower():
+        if allowed_site(request):
+            if closed_to_sites(path):
+                return json_error(403, "Pages on other sites can't use this part of Parley")
+            # the browser asks first, and without the token
+            if request.method == "OPTIONS" and "Access-Control-Request-Method" in request.headers:
+                return web.Response(status=204, headers={"Access-Control-Allow-Methods": SITE_METHODS,
+                                                         "Access-Control-Allow-Headers": SITE_HEADERS,
+                                                         "Access-Control-Max-Age": "600"})
+        elif request.method not in ("GET", "HEAD") or path == "/ws":
             return json_error(403, "Cross-site request refused")
     token = p.settings.token
     if token and protected:
@@ -1519,6 +1559,7 @@ def create_app(settings: Settings) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=MAX_UPLOAD)
     p = Parley(settings)
     app[PARLEY] = p
+    app.on_response_prepare.append(tell_browser)
     app.on_startup.append(p.startup)
     app.on_shutdown.append(p.shutdown)
     app.on_cleanup.append(p.cleanup)
@@ -1621,6 +1662,9 @@ async def serve(settings: Settings) -> bool:
     else:
         log(f"Speech input: Whisper {settings.stt_model} from {Path(settings.stt_dir) / settings.stt_model}, "
             f"loading in the background")
+    if p.allowed_origins:
+        log(f"Pages on {', '.join(sorted(p.allowed_origins))} may use Parley (PARLEY_ALLOWED_ORIGINS)"
+            + ("" if settings.token else ", without a token: anyone who can open such a page where this server can be reached"))
     _report_hosted(p)
     on = features(settings)
     log("Features: " + ", ".join(f"{name} {'on' if on[name] else 'off'}" for name in on))

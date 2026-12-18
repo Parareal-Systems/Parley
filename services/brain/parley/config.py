@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -50,6 +51,8 @@ class Settings:
     port: int = 8770
     token: str = ""                 # optional bearer token; off by default (loopback)
     allowed_hosts: str = ""         # extra Host names the API answers on, comma-separated
+    # Sites whose pages may use Parley from a browser, comma-separated (origin_list). Empty: only its own
+    allowed_origins: str = ""
     # Host names under which the Settings page may be used without a token, besides this machine's own
     # (server.settings_refusal); only for names that other machines can't reach
     settings_hosts: str = ""
@@ -288,6 +291,7 @@ class Settings:
             raise ValueError("PARLEY_LLM_EXTRA must be a JSON object")
         self._validate_hosted()
         self.link_list()
+        self.origin_list()
         if self.reply_profile not in PROFILES:
             raise ValueError(f"reply_profile must be one of {', '.join(PROFILES)}")
         if not 0 < self.port < 65536:
@@ -324,6 +328,20 @@ class Settings:
         self.voice_url = self.voice_url.strip().rstrip("/")
         self.default_voice = self.default_voice.strip()
         self.narrator_voice = self.narrator_voice.strip()
+
+    def origin_list(self) -> list[str]:
+        """`allowed_origins` the way browsers write an Origin. Whole addresses only: a pattern, or the
+        "null" of sandboxed pages, would let in sites nobody named."""
+        out = []
+        for item in filter(None, (i.strip().lower() for i in self.allowed_origins.split(","))):
+            m = re.fullmatch(r"(https?)://([a-z0-9.-]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?/?", item)
+            if not m:
+                raise ValueError(f"PARLEY_ALLOWED_ORIGINS: {item[:80]!r} is not a site's address, such as "
+                                 "https://app.example.com (no path, no *)")
+            scheme, host, port = m.groups()
+            usual = port is None or int(port) == {"http": 80, "https": 443}[scheme]
+            out.append(f"{scheme}://{host}" + ("" if usual else f":{int(port)}"))
+        return out
 
     def link_list(self) -> list[dict]:
         """`links` as /api/info sends it. Only http(s) pages: the studio makes links of them."""

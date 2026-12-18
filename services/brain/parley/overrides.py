@@ -193,6 +193,9 @@ SETTINGS = [
        to={"voice": "KEEP_HOURS"}),
     _s("PARLEY_TOKEN", "access", "Access token", "secret", "Apps and browsers have to send it. Empty: none needed.",
        to={"mcp": "PARLEY_TOKEN"}),
+    _s("PARLEY_ALLOWED_ORIGINS", "access", "Websites that may use Parley", "text",
+       "Addresses such as https://app.example.com, separated by commas. Their pages can talk to characters and "
+       "change them, from any browser that reaches this server."),
     _s("PARLEY_LAN", "access", "Open to the local network", "switch",
        "Kubernetes only. Every device on the network can use Parley, without a login.", default="off", to={SETUP: "PARLEY_LAN"}),
     _s("PARLEY_VOICE_UI_BIND", "access", "Voice Studio for phones", "address",

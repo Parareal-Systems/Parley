@@ -350,6 +350,7 @@ Parley answers on the Mac's 127.0.0.1 only. To open it to your home network at `
 - **There is no login.** Every device on your network can read and delete chats and characters, change voices and use the models, as with `PARLEY_LAN` in the cluster.
 - **The Settings page stays on the Mac** (`http://127.0.0.1:8770/`): requests through Caddy carry `X-Forwarded-For`, and the brain refuses it to those without a token.
 - **No microphone from other devices:** browsers allow it only on https pages and on the machine itself, so **Hold to talk** and recording voices work only on the Mac.
+- **Web pages on other sites are refused,** unless `PARLEY_ALLOWED_ORIGINS` in `.env` names the site. After a change there: `docker compose up -d --no-deps brain`.
 - **Caddy runs as root.** macOS's Local Network privacy stopped a LaunchDaemon running as a user from reaching the network (Trained voices, above), and Apple exempts programs running as root. Its binary and its files belong to root, so the account that runs Parley can't change what root runs.
 
 Download Caddy (with `dl` from step 1) and put it in place:

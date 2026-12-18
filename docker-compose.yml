@@ -53,6 +53,7 @@ services:
       - PARLEY_TOKEN
       - PARLEY_USER
       - PARLEY_ALLOWED_HOSTS
+      - PARLEY_ALLOWED_ORIGINS                           # sites whose pages may use Parley from a browser
       - PARLEY_LLM_KEY
       - PARLEY_LLM_MAX_TOKENS
       - PARLEY_MODEL_LOAD_TIMEOUT                       # seconds a model may take to load (300)
