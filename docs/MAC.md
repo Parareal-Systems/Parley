@@ -342,6 +342,84 @@ Voices copied before, by hand or with rsync, are recognised by their files and n
 rsync -a -m --include='/*/' --include='/*/model/***' --exclude='*' <its voice folder>/voices/ you@mac:parley/voice/voices/
 ```
 
+## From other devices
+
+Parley answers on the Mac's 127.0.0.1 only. To open it to your home network at `http://<the Mac's address>/`, put Caddy in front: plain http on port 80, IPv4 only (IPv6 has no NAT in front of it), passing everything on to the brain, which passes the Voice Studio on at `/voice/`. Apps connect to `ws://<the Mac's address>/ws`.
+
+- **There is no login.** Every device on your network can read and delete chats and characters, change voices and use the models, as with `PARLEY_LAN` in the cluster.
+- **The Settings page stays on the Mac** (`http://127.0.0.1:8770/`): requests through Caddy carry `X-Forwarded-For`, and the brain refuses it to those without a token.
+- **No microphone from other devices:** browsers allow it only on https pages and on the machine itself, so **Hold to talk** and recording voices work only on the Mac.
+- **Caddy runs as root.** macOS's Local Network privacy stopped a LaunchDaemon running as a user from reaching the network (Trained voices, above), and Apple exempts programs running as root. Its binary and its files belong to root, so the account that runs Parley can't change what root runs.
+
+Download Caddy (with `dl` from step 1) and put it in place:
+
+```sh
+cd ~/.local/src
+dl caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_mac_arm64.tar.gz d075afc620376679a77b453399bf7ada264cab3280b2833e4ed1372abc0c1c13
+tar -xzf caddy.tgz caddy
+sudo install -d -o root -g wheel -m 755 /usr/local/libexec/parley /usr/local/etc/parley
+sudo install -o root -g wheel -m 755 caddy /usr/local/libexec/parley/caddy
+```
+
+`/usr/local/etc/parley/Caddyfile`, owned by root:
+
+```
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+http://:80 {
+	bind tcp4/0.0.0.0
+	reverse_proxy 127.0.0.1:8770
+}
+```
+
+`/Library/LaunchDaemons/com.parley.http.plist`, owned by root (no `UserName`, so it runs as root):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.parley.http</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/libexec/parley/caddy</string>
+		<string>run</string>
+		<string>--config</string>
+		<string>/usr/local/etc/parley/Caddyfile</string>
+		<string>--adapter</string>
+		<string>caddyfile</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/var/root</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardOutPath</key>
+	<string>/Library/Logs/parley-http.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/parley-http.log</string>
+</dict>
+</plist>
+```
+
+```sh
+sudo /usr/local/libexec/parley/caddy validate --config /usr/local/etc/parley/Caddyfile --adapter caddyfile
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.parley.http.plist
+```
+
+Then `http://<the Mac's address>/` opens the studio from another device; `ipconfig getifaddr en0` (cable) or `en1` (Wi-Fi) gives the address. Give the Mac a fixed address in your router, so it stays the same.
+
 ## Breeze on the Mac
 
 Breeze runs on audio.cpp, which has a Metal build for macOS. It works there, but on 16 GB not beside a 12B chat model: Metal lets the GPU have about 10.7 GB of the 16, Gemma takes 8.7 GB of it and Breeze 4.1 GB, so its first line fails with `kIOGPUCommandBufferCallbackErrorOutOfMemory`. With the chat model unloaded it takes 1.2 s for each second of speech on the base M4, so there would be pauses between sentences; it is bound by memory bandwidth, and a Pro or Max chip has more. Breeze's takes differ from the same seed on CUDA (audio.cpp makes its random numbers differently off CUDA); the words are the same.

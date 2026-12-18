@@ -349,7 +349,7 @@ An Apple silicon Mac runs Parley too, set up by hand: **[docs/MAC.md](docs/MAC.m
 - **Measured on a Mac mini M4 with 16 GB,** Gemma 4 12B and XTTS: replies at 12.8 tokens a second, and the first audio of a reply after about 5 s (about 1 s on an RTX 4070 Ti SUPER). XTTS takes 0.57 s for each second of speech there, against 1.39 in the voice container on the CPU.
 - **Memory is the limit.** macOS, the GPU and the VM share the 16 GB, and the 12B model keeps 8.7 GB of it.
 - **Breeze runs on Metal** (audio.cpp's macOS build), but not beside a 12B model on 16 GB, and on the base M4 it is slower than real time.
-- **It starts at boot with nobody logged in** (three LaunchDaemons), and listens on 127.0.0.1 only, as on Linux.
+- **It starts at boot with nobody logged in** (LaunchDaemons). It listens on 127.0.0.1 only, as on Linux; Caddy in front opens it to your home network at `http://<the Mac's address>/`, without a login, and without the microphone, which browsers allow only on https (docs/MAC.md, From other devices).
 - **Not there:** `./ParleyServer.sh` (it needs bash 4; macOS has 3.2), the Settings page's changes to llama.cpp (its flags are fixed), and ParleyTrainer, which needs an NVIDIA GPU. The Mac copies the voices trained on another machine instead (Voice training, above); they speak there on the Apple GPU.
 
 ## MCP server
