@@ -62,7 +62,7 @@ if [ -n "$PUBLISHED" ]; then
         echo "The published voice image needs a newer NVIDIA driver (CUDA 13). Without --published, this builds one that fits." >&2
         exit 1
     fi
-    registry=ghcr.io/xander-rudolph suffix=""
+    registry=ghcr.io/parareal-systems suffix=""
     [ "$PARLEY_DEVICE" = gpu ] || suffix=-cpu
     IMAGE[brain]=$registry/parley-brain:$PUBLISHED
     IMAGE[mcp]=$registry/parley-mcp:$PUBLISHED
