@@ -23,3 +23,6 @@ __pycache__/
 /TODO.md
 /benchmarks/
 /.claude/
+
+# private notes about this machine and its user, never committed
+/USER_SETTINGS.md
