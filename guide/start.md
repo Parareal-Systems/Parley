@@ -29,7 +29,6 @@ To hear the answers, tick **Speak replies** below the conversation.
 | **Chat** | Talking with a character |
 | **Characters** | Who you can talk to |
 | **Scenarios** | Situations a chat can start in |
-| **Voices** | Making voices. Not every Parley has it: see [Voices](/voices) |
 | **Speech tools** | Hearing what a voice sounds like |
 | **Status** | Seeing whether everything is running |
 

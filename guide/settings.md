@@ -28,4 +28,4 @@ Below the levels is everything else that can be set, in groups. Each setting say
 - **Only what is changed here** shows just your own changes.
 - **Keys and the access token** are never shown. Dots mean that one is set. **Remove** takes it out.
 
-While a voice is being trained, nothing can be saved here. Try again when it has finished.
+While the graphics card is busy with another job, nothing can be saved here. Try again when it has finished.

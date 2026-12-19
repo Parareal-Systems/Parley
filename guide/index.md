@@ -23,6 +23,6 @@ features:
     details: Decide who you talk to, and where the two of you are when the chat begins.
     link: /characters
   - title: Voices
-    details: Give a character a voice made from recordings, yours for example.
+    details: Listen to the voices, and pick one for each character.
     link: /voices
 ---
