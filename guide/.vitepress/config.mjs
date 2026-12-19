@@ -6,7 +6,7 @@ import { defineConfig } from "vitepress";
 export default defineConfig({
   title: "Parley guide",
   srcExclude: ["README.md"],
-  description: "How to chat with Parley's characters, and make characters, scenarios and voices of your own.",
+  description: "How to chat with Parley's characters, make characters and scenarios of your own, and pick their voices.",
   lang: "en",
   markdown: {
     // Inline code as it is written: without v-pre, Vue would fill in {{char}} and {{user}} with nothing

@@ -19,7 +19,7 @@ The **Status** page says more about each one. If a light stays red, tell the per
 
 ### The character doesn't answer
 
-Look at the **Model** light. If it says *loading*, wait a minute. If it says *paused*, a voice is being trained, and a message at the top of the page says so.
+Look at the **Model** light. If it says *loading*, wait a minute. If it says *paused*, the graphics card is busy with another job, and a message at the top of the page says so.
 
 ### I don't hear anything
 
@@ -45,9 +45,3 @@ Parley deletes a chat a few hours after you last used it. See [What is kept](/ke
 
 - Press **Regenerate** for another try, or **Roll back** to take back your last message.
 - If it keeps happening, start a new chat, or add a few **Example messages** to the [character](/characters).
-
-### I can't start a training
-
-If the menu has no **Voices**, or the **Build & try** tab no **Train it**, training isn't running on this Parley. The person who set it up can start it.
-
-Otherwise the tab says why. Usually there aren't enough recordings yet, or the computer's memory is in use by something else, such as a game.

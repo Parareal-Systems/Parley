@@ -10,7 +10,7 @@ Tick **Speak replies** below the conversation. Your browser remembers the choice
 2. Under **Speaking voice**, pick a **Voice**.
 3. If you like, change the **Speed**, **Pitch** and **Volume**, or add an **Effect**.
 
-The new voice is saved with the character, so it's there in every chat with them. You can also [make a voice of your own](/voices).
+The new voice is saved with the character, so it's there in every chat with them. More about them: [Voices](/voices).
 
 ## Speak instead of typing
 
