@@ -382,6 +382,7 @@ Defaults, then `data/settings.json` (keys are the field names in
 | `PARLEY_GPU_RESERVE_GB` | 0 | GPU memory to leave to other programs, in GB |
 | `PARLEY_LLM_GPU_LAYERS` | auto | the chat model's layers on the GPU: `auto` (as many as fit), `all` or a number |
 | `PARLEY_LLM_CTX` | auto | the chat model's context window in tokens; `auto`: the quality level's |
+| `PARLEY_ALLOWED_ORIGINS` | | sites whose web pages may use Parley from a browser, such as `https://app.example.com`, separated by commas. Whole addresses, no `*`. Their pages can do what an app can, except change settings, lend out the GPU and use the Voice Studio's API. Without `PARLEY_TOKEN` that goes for anyone who opens such a page where this server can be reached. It covers the brain, so also its `/voice/`; in the cluster nginx still turns such pages away |
 | `PARLEY_SETTINGS_HOSTS` | | more host names under which the Settings page works without a token; only names that other machines can't reach (the chart fills it in) |
 | `PARLEY_USER` | User | the user's name in prompts |
 | `PARLEY_LLM` | openai | `fake` for canned replies |

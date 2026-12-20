@@ -836,6 +836,93 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(support.HAVE_AIOHTTP, "needs aiohttp: run the suite in the brain image")
+class AllowedSites(unittest.IsolatedAsyncioTestCase):
+    SITE, OTHER = "https://app.example.com", "https://app.example.com.evil.example"
+
+    async def start(self, **settings):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        app = create_app(Settings.load(env={}, data_dir=tmp.name, stt="off", llm="fake", voice_url="http://127.0.0.1:9", **settings))
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        self.http = aiohttp.ClientSession()
+        self.addAsyncCleanup(self.http.close)
+        self.base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+
+    async def ask(self, method, path, origin, **more):
+        headers = {"Origin": origin, **more.pop("headers", {})}
+        async with self.http.request(method, self.base + path, headers=headers, **more) as r:
+            await r.read()
+            return r.status, r.headers
+
+    async def test_a_page_on_a_named_site(self):
+        await self.start(allowed_origins=f" {self.SITE.upper()}/ , http://192.168.1.20:8800")
+        status, h = await self.ask("OPTIONS", "/api/characters", self.SITE, headers={"Access-Control-Request-Method": "POST"})
+        self.assertEqual((status, h["Access-Control-Allow-Origin"], h["Vary"]), (204, self.SITE, "Origin"))
+        self.assertIn("DELETE", h["Access-Control-Allow-Methods"])
+        self.assertIn("Authorization", h["Access-Control-Allow-Headers"])
+        for method, path, body, expected in (("GET", "/api/models", None, 200), ("POST", "/api/characters", {"name": "X"}, 201),
+                                             ("GET", "/api/characters/999", None, 404), ("GET", "/audio/nothing.wav", None, 404),
+                                             ("GET", "/voice/voices", None, 502)):
+            with self.subTest(path=path):
+                status, h = await self.ask(method, path, self.SITE, json=body)
+                self.assertEqual((status, h["Access-Control-Allow-Origin"]), (expected, self.SITE))
+        ws = await self.http.ws_connect(self.base + "/ws", origin=self.SITE)
+        await ws.close()
+        self.assertEqual((await self.ask("GET", "/api/models", "http://192.168.1.20:8800"))[1]["Access-Control-Allow-Origin"],
+                         "http://192.168.1.20:8800")
+
+    async def test_what_stays_shut_to_it(self):
+        await self.start(allowed_origins=self.SITE, token="s3cret")
+        auth = {"Authorization": "Bearer s3cret"}
+        for method, path in (("GET", "/api/settings"), ("POST", "/api/settings"), ("POST", "/api/gpu/hold"), ("POST", "/api/gpu/release"),
+                             ("GET", "/voice/api/studio/voices"), ("POST", "/voice/api/gpu/hold")):
+            with self.subTest(path=path):
+                self.assertEqual((await self.ask(method, path, self.SITE, headers=auth))[0], 403)
+        # whether it's lent out may be seen
+        self.assertEqual((await self.ask("GET", "/api/gpu", self.SITE, headers=auth))[0], 200)
+
+    def test_no_way_around_by_spelling(self):
+        from parley.server import closed_to_sites
+        for path in ("/voice/api/x", "/voice//api/x", "/voice/a/../api/x", "/voice/./api", "/voice/../../api/x", "/api/settings/"):
+            self.assertTrue(closed_to_sites(path), path)
+        for path in ("/voice/voices", "/voice/tts", "/api/gpu", "/api/characters", "/ws"):
+            self.assertFalse(closed_to_sites(path), path)
+
+    async def test_the_token_still_counts(self):
+        await self.start(allowed_origins=self.SITE, token="s3cret")
+        # the browser asks first without it, and may read the refusal
+        self.assertEqual((await self.ask("OPTIONS", "/api/models", self.SITE, headers={"Access-Control-Request-Method": "GET"}))[0], 204)
+        status, h = await self.ask("GET", "/api/models", self.SITE)
+        self.assertEqual((status, h["Access-Control-Allow-Origin"]), (401, self.SITE))
+        with self.assertRaises(aiohttp.WSServerHandshakeError) as cm:
+            await self.http.ws_connect(self.base + "/ws", origin=self.SITE)
+        self.assertEqual(cm.exception.status, 401)
+
+    async def test_everybody_else_is_turned_away(self):
+        for allowed in (self.SITE, ""):
+            await self.start(allowed_origins=allowed)
+            for origin in (self.OTHER, "http://app.example.com", "https://app.example.com:444", "null", *([] if allowed else [self.SITE])):
+                with self.subTest(allowed=allowed, origin=origin):
+                    for method in ("OPTIONS", "POST"):
+                        status, h = await self.ask(method, "/api/characters", origin, headers={"Access-Control-Request-Method": "POST"})
+                        self.assertEqual(status, 403)
+                        self.assertNotIn("Access-Control-Allow-Origin", h)
+                    self.assertNotIn("Access-Control-Allow-Origin", (await self.ask("GET", "/api/models", origin))[1])
+                    with self.assertRaises(aiohttp.WSServerHandshakeError):
+                        await self.http.ws_connect(self.base + "/ws", origin=origin)
+
+    def test_only_whole_addresses(self):
+        load = lambda v: Settings.load(env={"PARLEY_ALLOWED_ORIGINS": v}).origin_list()      # noqa: E731
+        self.assertEqual(load("https://App.example.com:443/, http://localhost:5174,"), ["https://app.example.com", "http://localhost:5174"])
+        for bad in ("*", "null", "https://*.example.com", "app.example.com", "https://app.example.com/page", "https://a@b.example", "ftp://x"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                load(bad)
+
+
+@unittest.skipUnless(support.HAVE_AIOHTTP, "needs aiohttp: run the suite in the brain image")
 class LLMDown(unittest.IsolatedAsyncioTestCase):
     async def test_an_unreachable_llm_gives_an_error_and_the_chat_goes_on(self):
         with tempfile.TemporaryDirectory() as tmp:

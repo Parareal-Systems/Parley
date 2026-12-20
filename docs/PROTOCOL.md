@@ -19,7 +19,7 @@ web app, a test script. The studio page at `/` is itself a client.
 
 Clients should ignore message types and fields they don't know: new ones are added without a protocol bump.
 
-The server refuses browser pages from other sites: an `Origin` header that isn't the server itself can't open the WebSocket or write through the API. Native clients send no `Origin` and are not affected. Requests addressed to a host name other than an IP address or `localhost` are refused too, which guards against DNS rebinding.
+The server refuses browser pages from other sites: an `Origin` header that isn't the server itself can't open the WebSocket or write through the API. Native clients send no `Origin` and are not affected. `PARLEY_ALLOWED_ORIGINS` names sites whose pages are let in: they get the CORS headers they need, with `Authorization`, `Content-Type` and `Range` allowed, and can open the WebSocket, with the token as `?token=` if there is one. `/api/settings`, `/api/gpu/hold`, `/api/gpu/release` and `/voice/api/` stay closed to them. An https page can call plain http only at an IP address, `localhost` or a `.local` name, and only in browsers that ask for local network access (Chrome, Edge). Requests addressed to a host name other than an IP address or `localhost` are refused too, which guards against DNS rebinding.
 
 ## Client → server
 
