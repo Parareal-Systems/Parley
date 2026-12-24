@@ -1,0 +1,29 @@
+# Not here: the Python packages and images in services/. They are pinned to what the tests last passed with, and are
+# raised by hand.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: "npm"
+    directory: "/guide"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+    # Patch and minor versions come as one pull request, majors one each
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
