@@ -115,7 +115,7 @@ Any GGUF model that llama.cpp can run works. llama.cpp runs as a **router**: eve
 
 - **The default** is Gemma 4 12B instruct (Google, Apache-2.0): `models/gemma-4-12B-it-Q4_K_M.gguf`, 7.4 GB, from the Hugging Face repo `lmstudio-community/gemma-4-12B-it-GGUF`. It is a general-purpose instruct model, a good fit for general-audience projects.
   - The script takes a pinned revision, checks the file's SHA-256, and goes on where it stopped if the download was cut off. It asks only at a terminal, and `./ParleyCluster.sh` doesn't ask: there, put the file in `models/` first.
-  - It has hybrid thinking, which stays off: llama.cpp runs with `--reasoning-budget 0`, and the brain ignores any `reasoning_content` in the stream, so none of it is ever spoken.
+  - It has hybrid thinking, which stays off: llama.cpp runs with `--reasoning off` and `--reasoning-budget 0`, and the brain ignores any `reasoning_content` in the stream, so none of it is ever spoken.
 - **Other models:** put another instruct GGUF in `models/` and pick it in the studio's model dropdown, or start with it: `PARLEY_LLM_MODEL=<file>.gguf ./ParleyServer.sh` (with or without `.gguf`).
 - **The character card and system prompt** set the tone, whatever the model.
 
@@ -580,11 +580,11 @@ Measured on an RTX 4070 Ti SUPER, with the 12B model fully on the GPU and XTTS-v
 
 ## Published images
 
-`.github/workflows/images.yml` builds the images on GitHub, runs each one's tests in it and pushes the ones that pass to GitHub's registry, as `ghcr.io/<owner>/parley-brain`, `parley-voice` and `parley-mcp` (`<owner>` is the GitHub account, in lower case).
+`.github/workflows/images.yml` builds the images on GitHub, runs each one's tests in it and pushes the ones that pass to GitHub's registry, as `ghcr.io/parareal-systems/parley-brain`, `parley-voice` and `parley-mcp`. A fork's go to its own account's name, in lower case.
 
 | Tag | What it is |
 |---|---|
-| `latest` | the newest release |
+| `latest` | the newest release. There is none yet: use `edge` |
 | `1.2.3`, `1.2`, `1` | a release, made by pushing the git tag `v1.2.3`; the shorter ones move on to newer releases. There is no `0`, and `v1.2.3-rc.1` only makes `1.2.3-rc.1` |
 | `edge` | the newest commit on `main` that changed a service or its tests |
 | `sha-<commit>` | that commit on `main` |
@@ -592,7 +592,7 @@ Measured on an RTX 4070 Ti SUPER, with the 12B model fully on the GPU and XTTS-v
 - **`parley-voice` is for NVIDIA cards.** The build without a graphics card has the same tags with `-cpu` at the end (`latest-cpu`, `1.2.3-cpu`, `edge-cpu`).
 - **For x86-64 only,** and for drivers with CUDA 13. `./ParleyServer.sh` builds another version for older drivers.
 - **On Kubernetes,** `./ParleyCluster.sh --published` takes them (`edge`) instead of building; `--published=1.2.3` takes a release. Without the option it builds from this folder again.
-- **`./ParleyServer.sh` builds its own.** To run a published one with `docker compose up -d --no-build`, give it the local name first, for example `docker tag ghcr.io/<owner>/parley-brain:latest parley-brain`.
+- **`./ParleyServer.sh` builds its own.** To run a published one with `docker compose up -d --no-build`, give it the local name first, for example `docker tag ghcr.io/parareal-systems/parley-brain:edge parley-brain`.
 - **No model is in them.** Their licenses are under Voice, above.
 
 ## Tests
