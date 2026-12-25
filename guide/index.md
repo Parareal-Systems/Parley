@@ -13,11 +13,11 @@ hero:
       text: Make a character
       link: /characters
     - theme: alt
-      text: Make a voice
+      text: Pick a voice
       link: /voices
 features:
   - title: Chat
-    details: Pick a character, say something, and change or take back a reply you don't like.
+    details: Pick a character, or two at once, say something, and change or take back a reply you don't like.
     link: /chatting
   - title: Characters and scenarios
     details: Decide who you talk to, and where the two of you are when the chat begins.

@@ -31,6 +31,7 @@ To hear the answers, tick **Speak replies** below the conversation.
 | **Scenarios** | Situations a chat can start in |
 | **Speech tools** | Hearing what a voice sounds like |
 | **Status** | Seeing whether everything is running |
+| **Settings** | How Parley runs, for [the person who looks after it](/settings) |
 
 The **API** page is for people who connect other apps to Parley. So are the **Events**, **Prompt** and **Log** tabs beside a chat. You can leave them alone.
 

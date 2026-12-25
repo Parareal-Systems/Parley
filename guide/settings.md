@@ -24,7 +24,8 @@ Below the levels is everything else that can be set, in groups. Each setting say
 2. Change the value. A blue line marks what you have changed.
 3. Press **Save**. Parley lists the changes and says what has to start again for them. Press **Save** once more.
 
-- **Reset** takes a change back.
+- **Discard** drops what you have changed but not saved.
+- **Reset** takes one change back, also one you saved before.
 - **Only what is changed here** shows just your own changes.
 - **Keys and the access token** are never shown. Dots mean that one is set. **Remove** takes it out.
 

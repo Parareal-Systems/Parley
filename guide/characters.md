@@ -4,6 +4,8 @@ The **Characters** page lists everyone you can talk to. **Chat** on a card takes
 
 ![The Characters page with one character, Wren](/img/characters.webp)
 
+With many characters, type a name or a tag under **Find by name or tag**.
+
 ## Add a ready-made character
 
 Parley comes with a library of characters. Each is written for a voice that comes with it, and has the same name as that voice.
@@ -38,6 +40,8 @@ You only need a few of the fields:
 | **Puts them off** | What they can't stand, such as *being rushed* |
 | **First message** | The greeting a new chat starts with |
 | **Example messages** | A few lines of conversation that show how they talk |
+
+Leave **Chat model** on **The server's model**, unless this character should always answer with another one. Parley then has to load that model first, which can take a minute.
 
 Leave the fields under **Instructions to the model** as they are, unless you want to experiment.
 
